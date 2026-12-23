@@ -32,6 +32,8 @@ private struct ServerMessage: Decodable {
     var running: Bool?
     var humanControl: Bool?
     var waiting: Bool?
+    var server: String?
+    var ip: String?
 }
 
 @MainActor
@@ -49,6 +51,9 @@ final class BrowserClient {
     private(set) var aiRunning = false
     private(set) var aiWaiting = false
     private(set) var humanControl = false
+    private(set) var proxy: String?
+    private(set) var proxyBusy = false
+    private(set) var proxyResult: String?
     var notice: String?
 
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
@@ -155,6 +160,10 @@ final class BrowserClient {
             if let size = message.viewport { viewport = CGSize(width: size.width, height: size.height) }
         case "history":
             chat = (message.items ?? []).map { ChatItem(event: $0.event, text: $0.text ?? "") }
+        case "proxy":
+            proxy = message.server
+            proxyBusy = message.running ?? false
+            proxyResult = message.message ?? message.ip.map { "Websites now see \($0)." }
         case "error":
             notice = message.message
         case "agent":

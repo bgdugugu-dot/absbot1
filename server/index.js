@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
 import { Agent } from './agent.js';
 import { Browser } from './browser.js';
+import { loadProxy, parseProxy, saveProxy } from './proxy.js';
 
 const TOKEN = process.env.ACCESS_TOKEN || '';
 if (TOKEN.length < 24) {
@@ -21,11 +22,14 @@ const sameOrigin = (req) => { try { return new URL(req.headers.origin).host === 
 // The native app sends the token and no Origin. A web page must be our own and signed in.
 const allowed = (req) => (req.headers.origin ? sameOrigin(req) && hasCookie(req) : same(req.headers.authorization || '', `Bearer ${TOKEN}`));
 
+const PROFILE = process.env.PROFILE_DIR || './profile';
+const PROXY_FILE = `${PROFILE}-proxy.json`;
 const browser = new Browser();
+browser.on('gone', () => process.exit(1)); // Docker restarts it
 await browser.start({
-  profileDir: process.env.PROFILE_DIR || './profile',
+  profileDir: PROFILE,
   sandbox: process.env.CHROMIUM_SANDBOX !== '0',
-  proxy: process.env.BROWSER_PROXY,
+  proxy: loadProxy(PROXY_FILE) || parseProxy(process.env.BROWSER_PROXY),
 });
 
 const clients = new Set();
@@ -45,6 +49,20 @@ browser.on('frame', (jpeg) => {
   // A slow phone skips frames instead of falling behind.
   for (const ws of clients) if (ws.bufferedAmount < 300_000) ws.send(jpeg);
 });
+
+// The password never goes back to the app.
+let proxyInfo = { type: 'proxy', server: browser.proxy?.server ?? null };
+async function setProxy(raw) {
+  if (agent.running) throw new Error('Stop the AI first.');
+  const tell = (extra) => broadcast(proxyInfo = { type: 'proxy', server: browser.proxy?.server ?? null, ...extra });
+  try {
+    const proxy = parseProxy(raw);
+    tell({ running: true });
+    const ip = await browser.setProxy(proxy);
+    saveProxy(PROXY_FILE, proxy);
+    tell({ ip });
+  } catch (e) { tell({ message: e.message.split('\n')[0] }); }
+}
 
 const KEYS = new Set(['Enter', 'Backspace', 'Tab', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const inside = (m) => [
@@ -67,6 +85,7 @@ const ACTIONS = {
   agent: (m) => agent.send(m.text),
   agentStop: () => agent.stop(),
   agentReset: () => agent.reset(),
+  proxy: (m) => setProxy(m.url),
   control: (m) => agent.setControl(m.on),
 };
 // Only input has to stay in order; slow things must not hold it up.
@@ -131,6 +150,7 @@ wss.on('connection', async (ws) => {
   });
   ws.send(JSON.stringify(agent.status()));
   ws.send(JSON.stringify({ type: 'history', items: history }));
+  ws.send(JSON.stringify(proxyInfo));
   ws.send(JSON.stringify(await browser.state()));
   if (browser.lastFrame) ws.send(browser.lastFrame);
   clients.add(ws);
@@ -147,9 +167,10 @@ setInterval(() => {
 const port = Number(process.env.PORT || 8080);
 http.listen(port, process.env.HOST || '127.0.0.1', () => console.log(`Listening on ${port}`));
 
-browser.context.on('close', () => { if (!browser.closing) process.exit(1); }); // Docker restarts it
+let stopping = false;
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, async () => {
-  if (browser.closing) return;
+  if (stopping) return;
+  stopping = true;
   setTimeout(() => process.exit(1), 8000).unref();
   await browser.close();
   process.exit(0);

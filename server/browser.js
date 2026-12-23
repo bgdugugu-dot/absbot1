@@ -79,6 +79,8 @@ export class Browser extends EventEmitter {
   lastFrame = null;
 
   async start({ profileDir, headless = true, sandbox = true, proxy }) {
+    this.options = { profileDir, headless, sandbox };
+    this.proxy = proxy || null;
     this.context = await chromium.launchPersistentContext(profileDir, {
       headless,
       chromiumSandbox: sandbox,
@@ -86,13 +88,17 @@ export class Browser extends EventEmitter {
       deviceScaleFactor: 2,
       args: ['--force-device-scale-factor=2'], // Without this the stream is 1x and blurry
       acceptDownloads: false,
-      proxy: proxy ? { server: proxy } : undefined,
+      proxy: proxy || undefined,
     });
     this.context.setDefaultTimeout(10_000);
     this.context.setDefaultNavigationTimeout(30_000);
+    const context = this.context;
+    context.on('close', () => { if (!this.closing) this.emit('gone'); });
     this.context.on('page', (p) => this.#adopt(p, true).catch((e) => console.error('tab:', e.message)));
     for (const p of this.context.pages()) await this.#adopt(p, true);
     if (!this.pages.size) await this.newTab();
+    if (this.watching) return;
+    this.watching = true;
     // Pages can change their title at any time without an event, so look for it.
     setInterval(async () => {
       const state = await this.state().catch(() => null);
@@ -208,5 +214,53 @@ export class Browser extends EventEmitter {
   }
 
   async screenshot() { return (await this.page.screenshot({ type: 'jpeg', quality: 60, scale: 'css' })).toString('base64'); }
+  // Chromium reads its proxy only at start, so changing it restarts the browser with the same tabs.
+  async setProxy(proxy) {
+    if (this.restarting) throw new Error('The proxy is already being changed');
+    this.restarting = true;
+    const old = this.proxy;
+    const urls = [...this.pages.values()].map((p) => p.url()).filter((u) => /^https?:/.test(u));
+    try {
+      await this.#restart(proxy);
+      try {
+        const ip = await this.publicIp();
+        this.#reopen(urls);
+        return ip;
+      } catch (e) {
+        if (!proxy) { this.#reopen(urls); return null; }
+        await this.#restart(old);
+        this.#reopen(urls);
+        throw new Error(`The proxy did not work, so it was not kept (${e.message.split('\n')[0].replace(/^.*?: /, '')})`);
+      }
+    } finally { this.restarting = false; }
+  }
+
+  async #restart(proxy) {
+    this.closing = true;
+    await this.context.close();
+    this.pages.clear();
+    this.active = null;
+    this.lastFrame = null;
+    this.closing = false;
+    await this.start({ ...this.options, proxy });
+  }
+
+  #reopen(urls) {
+    urls.forEach(async (url, i) => {
+      try {
+        const page = i === 0 ? this.page : await this.context.newPage();
+        await page.goto(url, { waitUntil: 'commit' });
+      } catch { /* the tab shows its own error */ }
+    });
+  }
+
+  async publicIp() {
+    const page = this.page;
+    const reply = await page.goto(process.env.IP_CHECK_URL || 'https://api.ipify.org/', { timeout: 20_000 });
+    const ip = (await reply.text()).trim();
+    if (!reply.ok() || !isIP(ip)) throw new Error(`x: status ${reply.status()}`);
+    return ip;
+  }
+
   async close() { this.closing = true; await this.context?.close(); }
 }

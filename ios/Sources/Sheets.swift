@@ -120,6 +120,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var server = Credentials.server
     @State private var token = Credentials.token
+    @State private var proxy = ""
 
     var body: some View {
         NavigationStack {
@@ -133,6 +134,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Use the address and token that the setup script printed on your VPS.")
                 }
+                if client.status == .connected { proxySection }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -148,6 +150,36 @@ struct SettingsView: View {
                     .disabled(server.isEmpty || token.isEmpty)
                 }
             }
+        }
+    }
+
+    private var proxySection: some View {
+        Section {
+            if let current = client.proxy {
+                LabeledContent("In use", value: current)
+            }
+            TextField("host:port:user:password", text: $proxy)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Use This Proxy") {
+                client.send("proxy", ["url": proxy])
+                proxy = ""
+            }
+            .disabled(proxy.isEmpty || client.proxyBusy)
+            if client.proxy != nil {
+                Button("Remove Proxy", role: .destructive) { client.send("proxy", ["url": ""]) }
+                    .disabled(client.proxyBusy)
+            }
+            if client.proxyBusy {
+                HStack { ProgressView(); Text("Testing the connection") }
+            } else if let result = client.proxyResult {
+                Text(result).font(.callout)
+            }
+        } header: {
+            Text("Proxy")
+        } footer: {
+            Text("HTTP, HTTPS, or SOCKS5 without a password. The browser restarts and reopens your tabs.")
         }
     }
 }

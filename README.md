@@ -32,7 +32,8 @@ Open the app and enter the address and the token.
 
 ## Use your home IP instead
 
-Run a SOCKS5 proxy at home that only the VPS can reach, then set `BROWSER_PROXY` in `.env`.
+Run a proxy at home, then enter it in the app under Settings, Proxy. It is saved on the VPS. A proxy changes only the
+IP address: sites that also check the browser can still refuse it.
 
 ## If Chromium does not start
 

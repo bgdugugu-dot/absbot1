@@ -5,6 +5,7 @@ struct ContentView: View {
     private enum Sheet: String, Identifiable { case chat, tabs, settings; var id: String { rawValue } }
 
     @Environment(BrowserClient.self) private var client
+    @Environment(\.openURL) private var openURL
     @State private var sheet: Sheet?
     @State private var address = ""
     @State private var typing = false
@@ -60,6 +61,10 @@ struct ContentView: View {
                 .disabled(!client.canTouch)
             Button("Reload", systemImage: "arrow.clockwise") { client.send("reload") }
                 .disabled(!client.canTouch)
+            Button("Open in Safari", systemImage: "safari") {
+                if let url = client.currentTab.flatMap({ URL(string: $0.url) }) { openURL(url) }
+            }
+            .disabled(client.currentTab?.url.hasPrefix("http") != true)
         }
         .labelStyle(.iconOnly)
         .padding(.horizontal)
