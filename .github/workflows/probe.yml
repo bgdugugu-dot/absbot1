@@ -1,0 +1,8 @@
+name: Runner probe
+on: push
+permissions: {}
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps: [{run: "uname -a"}]
