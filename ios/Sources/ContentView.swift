@@ -102,7 +102,7 @@ struct ContentView: View {
             ContentUnavailableView {
                 Label("Not Connected", systemImage: "wifi.exclamationmark")
             } description: {
-                Text(reason + "\nCheck that Tailscale is on.")
+                Text(reason + "\nCheck the address and that the VPS is running.")
             } actions: {
                 Button("Try Again") { client.connect() }.buttonStyle(.borderedProminent)
                 Button("Open Settings") { sheet = .settings }

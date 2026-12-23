@@ -4,33 +4,18 @@ Chromium runs on your VPS. A web app that you add to the iPhone's Home Screen
 shows it live and sends your taps and typing.
 Websites see the VPS's IP address.
 
-## Quick setup (Ubuntu or Debian)
+## 1. Set up the server (Ubuntu or Debian)
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/bgdugugu-dot/absbot1/cloud-browser/setup-vps.sh
 sudo bash setup-vps.sh
 ```
 
-Then open the address it prints in Safari with Tailscale on, tap Share, Add to Home Screen, open the icon and enter
-the token. The steps below do the same by hand; the native app in part 2 is optional and has not been compiled yet.
+It installs Docker, creates a token, gets an HTTPS certificate and prints the address and token for the app.
+Ports 80 and 443 must be free and open.
 
-## 1. Start the server
-
-You need a VPS with 2 GB of RAM or more, Docker with the Compose plugin, and Tailscale on both the VPS and the iPhone.
-
-```sh
-cp .env.example .env
-openssl rand -hex 32      # paste the result after ACCESS_TOKEN= in .env
-docker compose up -d --build
-docker compose logs       # should say "Listening on 8080"
-tailscale serve --bg 8080 # private HTTPS address, only for your Tailscale devices
-tailscale serve status    # shows the address to enter in the app
-```
-
-If `tailscale serve` asks, turn on HTTPS certificates with the link it prints.
-Do not use `tailscale funnel` and do not publish port 8080: whoever gets in controls your signed-in accounts.
-
-To use the AI, set `ANTHROPIC_API_KEY` in `.env`, then run `docker compose up -d` again. It is billed by usage.
+The address is public and the token is the only lock: whoever has it controls your signed-in accounts. To replace
+it, change `ACCESS_TOKEN` in `/opt/cloud-browser/.env` and run `docker compose up -d` there.
 
 ## 2. Build the app
 
@@ -43,13 +28,11 @@ Change `com.example.cloudbrowser` in `ios/project.yml` if your provisioning prof
 
 ## 3. Connect
 
-Turn on Tailscale on the iPhone, open the app, and enter the address and the token.
+Open the app and enter the address and the token.
 
 ## Use your home IP instead
 
-Run a SOCKS5 proxy on a computer at home that listens only on its Tailscale address, then set
-`BROWSER_PROXY=socks5://100.x.y.z:1080` in `.env`. Avoid switching the whole VPS to a Tailscale exit node:
-that can cut your SSH connection.
+Run a SOCKS5 proxy at home that only the VPS can reach, then set `BROWSER_PROXY` in `.env`.
 
 ## If Chromium does not start
 

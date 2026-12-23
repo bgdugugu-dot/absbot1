@@ -26,7 +26,7 @@ async function connect() {
 function again() {
   if (!$('login').hidden) return;
   $('app').hidden = false;
-  $('status').textContent = 'Not connected. Check that Tailscale is on.';
+  $('status').textContent = 'Not connected. Check that the VPS is running.';
   retryTimer = setTimeout(connect, Math.min(1000 * 2 ** retry++, 10_000));
 }
 
@@ -42,7 +42,7 @@ $('login').onsubmit = async (e) => {
     $('login').hidden = true;
     connect();
   } catch (err) {
-    $('login-error').textContent = err instanceof TypeError ? 'Cannot reach the server. Check that Tailscale is on.' : err.message;
+    $('login-error').textContent = err instanceof TypeError ? 'Cannot reach the server. Check that the VPS is running.' : err.message;
   }
 };
 

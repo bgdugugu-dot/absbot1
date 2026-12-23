@@ -1,0 +1,3 @@
+{$SITES} {
+	reverse_proxy browser:8080
+}

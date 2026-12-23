@@ -5,7 +5,7 @@ services:
     init: true
     env_file: .env
     ports:
-      - "127.0.0.1:8080:8080" # Never publish this on 0.0.0.0
+      - "127.0.0.1:8080:8080" # Never publish this on 0.0.0.0; Caddy adds HTTPS
     volumes:
       - profile:/data
     shm_size: 1gb
@@ -14,5 +14,16 @@ services:
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 30s
+  https:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      SITES: ${SITES:?Set SITES in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certs:/data
+    depends_on: [browser]
 volumes:
   profile:
+  certs:

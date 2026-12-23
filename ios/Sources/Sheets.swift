@@ -125,13 +125,13 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("vps.your-tailnet.ts.net", text: $server)
+                    TextField("vps-xxxx.vps.ovh.net", text: $server)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     SecureField("Access token", text: $token)
                 } footer: {
-                    Text("Use the address that `tailscale serve status` shows and the ACCESS_TOKEN from the server's .env file.")
+                    Text("Use the address and token that the setup script printed on your VPS.")
                 }
             }
             .navigationTitle("Settings")
