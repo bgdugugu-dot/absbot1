@@ -10,6 +10,14 @@ struct BrowserTab: Decodable, Identifiable, Equatable {
     var name: String { title.isEmpty ? (url == "about:blank" ? "New tab" : url) : title }
 }
 
+struct ProxyAddress: Decodable, Identifiable, Equatable {
+    let id: String
+    let ip: String
+    let at: Double
+
+    var date: Date { Date(timeIntervalSince1970: at / 1000) }
+}
+
 struct ChatItem: Identifiable, Equatable {
     let id = UUID()
     let event: String
@@ -34,6 +42,9 @@ private struct ServerMessage: Decodable {
     var waiting: Bool?
     var server: String?
     var ip: String?
+    var canRotate: Bool?
+    var current: String?
+    var ips: [ProxyAddress]?
 }
 
 @MainActor
@@ -53,6 +64,9 @@ final class BrowserClient {
     private(set) var humanControl = false
     private(set) var proxy: String?
     private(set) var proxyBusy = false
+    private(set) var canRotate = false
+    private(set) var addresses: [ProxyAddress] = []
+    private(set) var currentAddress: String?
     private(set) var proxyResult: String?
     var notice: String?
 
@@ -162,8 +176,13 @@ final class BrowserClient {
             chat = (message.items ?? []).map { ChatItem(event: $0.event, text: $0.text ?? "") }
         case "proxy":
             proxy = message.server
-            proxyBusy = message.running ?? false
+            canRotate = message.canRotate ?? false
+            addresses = message.ips ?? []
+            currentAddress = message.current
             proxyResult = message.message ?? message.ip.map { "Websites now see \($0)." }
+            let finished = proxyBusy && message.running != true
+            proxyBusy = message.running ?? false
+            if finished { notice = proxyResult }
         case "error":
             notice = message.message
         case "agent":

@@ -86,7 +86,7 @@ export class Browser extends EventEmitter {
       chromiumSandbox: sandbox,
       viewport: this.viewport,
       deviceScaleFactor: 2,
-      args: ['--force-device-scale-factor=2'], // Without this the stream is 1x and blurry
+      args: ['--force-device-scale-factor=2', ...(process.env.TEST_CHROMIUM_ARGS ? [process.env.TEST_CHROMIUM_ARGS] : [])], // Without this the stream is 1x and blurry
       acceptDownloads: false,
       proxy: proxy || undefined,
     });
@@ -246,6 +246,7 @@ export class Browser extends EventEmitter {
   }
 
   #reopen(urls) {
+    if (!urls.length) urls = ['about:blank']; // Leave the page that showed the address
     urls.forEach(async (url, i) => {
       try {
         const page = i === 0 ? this.page : await this.context.newPage();

@@ -79,6 +79,27 @@ struct ChatView: View {
     }
 }
 
+/// Earlier addresses, newest first, with a mark on the one in use.
+struct AddressPicker: View {
+    @Environment(BrowserClient.self) private var client
+
+    var body: some View {
+        ForEach(client.addresses) { address in
+            Button {
+                client.send("proxyUse", ["id": address.id])
+            } label: {
+                if address.id == client.currentAddress {
+                    Label(address.ip, systemImage: "checkmark")
+                } else {
+                    Text(address.ip)
+                    Text(address.date, format: .relative(presentation: .named))
+                }
+            }
+            .disabled(address.id == client.currentAddress)
+        }
+    }
+}
+
 struct TabsView: View {
     @Environment(BrowserClient.self) private var client
     @Environment(\.dismiss) private var dismiss
@@ -157,6 +178,12 @@ struct SettingsView: View {
         Section {
             if let current = client.proxy {
                 LabeledContent("In use", value: current)
+            }
+            if client.canRotate {
+                Button("New IP") { client.send("proxyNew") }.disabled(client.proxyBusy)
+                if client.addresses.count > 1 {
+                    Menu("Previous IPs") { AddressPicker() }.disabled(client.proxyBusy)
+                }
             }
             TextField("host:port:user:password", text: $proxy)
                 .keyboardType(.URL)

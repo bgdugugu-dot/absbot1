@@ -35,6 +35,9 @@ Open the app and enter the address and the token.
 Run a proxy at home, then enter it in the app under Settings, Proxy. It is saved on the VPS. A proxy changes only the
 IP address: sites that also check the browser can still refuse it.
 
+With an Evomi residential proxy (`rp.evomi.com:1000:user:password_country-FR`), the app adds a button: tap it for a new
+address, hold it to go back to an earlier one. Evomi can only give an address back while that connection is online.
+
 ## If Chromium does not start
 
 "No usable sandbox" means the VPS blocks user namespaces, which Ubuntu 23.10 and later can do. Prefer

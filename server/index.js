@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
 import { Agent } from './agent.js';
 import { Browser } from './browser.js';
-import { loadProxy, parseProxy, saveProxy } from './proxy.js';
+import { canRotate, loadProxy, parseProxy, sameAccount, saveProxy, sessionOf, withSession } from './proxy.js';
 
 const TOKEN = process.env.ACCESS_TOKEN || '';
 if (TOKEN.length < 24) {
@@ -25,11 +25,16 @@ const allowed = (req) => (req.headers.origin ? sameOrigin(req) && hasCookie(req)
 const PROFILE = process.env.PROFILE_DIR || './profile';
 const PROXY_FILE = `${PROFILE}-proxy.json`;
 const browser = new Browser();
+function startProxy() {
+  const { ips: _, ...stored } = loadProxy(PROXY_FILE) || {};
+  const proxy = stored.server ? stored : parseProxy(process.env.BROWSER_PROXY);
+  return canRotate(proxy) && !sessionOf(proxy) ? withSession(proxy) : proxy;
+}
 browser.on('gone', () => process.exit(1)); // Docker restarts it
 await browser.start({
   profileDir: PROFILE,
   sandbox: process.env.CHROMIUM_SANDBOX !== '0',
-  proxy: loadProxy(PROXY_FILE) || parseProxy(process.env.BROWSER_PROXY),
+  proxy: startProxy(),
 });
 
 const clients = new Set();
@@ -50,19 +55,44 @@ browser.on('frame', (jpeg) => {
   for (const ws of clients) if (ws.bufferedAmount < 300_000) ws.send(jpeg);
 });
 
-// The password never goes back to the app.
-let proxyInfo = { type: 'proxy', server: browser.proxy?.server ?? null };
-async function setProxy(raw) {
+// Addresses used before, newest first. Neither they nor the app ever get the password.
+const saved = loadProxy(PROXY_FILE);
+let ips = saved?.ips || [];
+let proxyInfo;
+const tell = (extra) => {
+  proxyInfo = {
+    type: 'proxy', server: browser.proxy?.server ?? null, canRotate: canRotate(browser.proxy),
+    current: sessionOf(browser.proxy), ips, ...extra,
+  };
+  broadcast(proxyInfo);
+};
+tell();
+
+async function setProxy(getProxy) {
   if (agent.running) throw new Error('Stop the AI first.');
-  const tell = (extra) => broadcast(proxyInfo = { type: 'proxy', server: browser.proxy?.server ?? null, ...extra });
+  if (browser.restarting) throw new Error('The address is already being changed.');
   try {
-    const proxy = parseProxy(raw);
+    const old = browser.proxy;
+    const proxy = getProxy(old);
     tell({ running: true });
     const ip = await browser.setProxy(proxy);
-    saveProxy(PROXY_FILE, proxy);
-    tell({ ip });
+    if (!sameAccount(old, proxy)) ips = [];
+    let message;
+    if (canRotate(proxy)) {
+      const id = sessionOf(proxy);
+      const before = ips.find((x) => x.id === id);
+      if (before && before.ip !== ip) message = `${before.ip} is no longer available. You got ${ip} instead.`;
+      ips = [{ id, ip, at: Date.now() }, ...ips.filter((x) => x.id !== id)].slice(0, 20);
+    }
+    saveProxy(PROXY_FILE, proxy && { ...proxy, ips });
+    tell({ ip, message });
   } catch (e) { tell({ message: e.message.split('\n')[0] }); }
 }
+const enterProxy = (raw) => {
+  const proxy = parseProxy(raw);
+  return canRotate(proxy) && !sessionOf(proxy) ? withSession(proxy) : proxy;
+};
+const evomi = (old) => { if (!canRotate(old)) throw new Error('Enter your Evomi proxy in Settings first.'); return old; };
 
 const KEYS = new Set(['Enter', 'Backspace', 'Tab', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const inside = (m) => [
@@ -85,7 +115,12 @@ const ACTIONS = {
   agent: (m) => agent.send(m.text),
   agentStop: () => agent.stop(),
   agentReset: () => agent.reset(),
-  proxy: (m) => setProxy(m.url),
+  proxy: (m) => setProxy(() => enterProxy(m.url)),
+  proxyNew: () => setProxy((old) => withSession(evomi(old))),
+  proxyUse: (m) => setProxy((old) => {
+    if (!ips.some((x) => x.id === m.id)) throw new Error('That address is not in the list any more.');
+    return withSession(evomi(old), m.id);
+  }),
   control: (m) => agent.setControl(m.on),
 };
 // Only input has to stay in order; slow things must not hold it up.

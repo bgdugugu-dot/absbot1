@@ -74,6 +74,13 @@ struct ContentView: View {
     private var page: some View {
         PageView()
             .overlay { statusView }
+            .overlay {
+                if client.proxyBusy, client.status == .connected {
+                    ProgressView("Changing IP address")
+                        .padding()
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                }
+            }
             .overlay(alignment: .bottom) {
                 if let notice = client.notice {
                     Text(notice)
@@ -149,6 +156,18 @@ struct ContentView: View {
             Spacer()
             if client.aiAvailable {
                 Button("AI", systemImage: client.aiWaiting ? "sparkles.rectangle.stack.fill" : "sparkles") { typing = false; sheet = .chat }
+                Spacer()
+            }
+            if client.canRotate {
+                // Tap for a new address, hold to go back to an earlier one.
+                Menu {
+                    AddressPicker()
+                } label: {
+                    Label("New IP", systemImage: "arrow.triangle.2.circlepath")
+                } primaryAction: {
+                    client.send("proxyNew")
+                }
+                .disabled(client.proxyBusy || client.aiRunning)
                 Spacer()
             }
             Button("Tabs", systemImage: "square.on.square") { typing = false; sheet = .tabs }

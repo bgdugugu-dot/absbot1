@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 
 // Accepts scheme://user:pass@host:port, host:port and host:port:user:pass.
@@ -28,6 +29,18 @@ function check({ protocol, host, port, username, password }) {
   if (protocol === 'socks5:' && username) throw fail('Chromium cannot use a SOCKS5 proxy with a password. Use its HTTP address instead.');
   return { server: `${protocol}//${host}:${port}`, ...(username ? { username, password } : {}) };
 }
+
+// Evomi keeps one address per session key, which is written at the end of the password.
+// Without a key every request leaves from another address, which breaks many sites.
+const SESSION = /_(?:hard|locked)?session-([a-z0-9]+)/i;
+export const canRotate = (proxy) => !!proxy?.username && /(^|\.)evomi(-proxy)?\.com$/.test(new URL(proxy.server.replace(/^\w+:/, 'http:')).hostname);
+export const sessionOf = (proxy) => SESSION.exec(proxy?.password || '')?.[1] ?? null;
+export function withSession(proxy, id = randomBytes(4).toString('hex')) {
+  const password = proxy.password.replace(SESSION, '').replace(/_lifetime-\d+/i, '');
+  return { ...proxy, password: `${password}_hardsession-${id}` };
+}
+export const sameAccount = (a, b) => !!a && !!b && a.server === b.server && a.username === b.username
+  && withSession(a, 'x').password === withSession(b, 'x').password;
 
 export const loadProxy = (file) => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; } };
 
