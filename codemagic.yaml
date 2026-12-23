@@ -1,0 +1,26 @@
+# Second way to build the unsigned IPA: https://codemagic.io
+workflows:
+  ipa:
+    name: Build IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Generate the Xcode project
+        script: |
+          which xcodegen || brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Build without signing
+        script: |
+          cd ios
+          xcodebuild -project CloudBrowser.xcodeproj -scheme CloudBrowser -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Package
+        script: |
+          mkdir -p out/Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/CloudBrowser.app out/Payload/
+          cd out && zip -qry CloudBrowser-unsigned.ipa Payload
+    artifacts:
+      - out/CloudBrowser-unsigned.ipa
