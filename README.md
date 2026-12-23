@@ -19,7 +19,7 @@ it, change `ACCESS_TOKEN` in `/opt/cloud-browser/.env` and run `docker compose u
 
 ## 2. Install the app
 
-Take `CloudBrowser-unsigned.ipa` from Releases, sign it with your certificate and install it. Then enter the address
+Take the newest IPA from Releases, sign it with your certificate and install it. Then enter the address
 and token in Settings.
 
 - Tap clicks. Drag scrolls. Hold and drag moves things with the mouse button down. Hold and let go right-clicks.
