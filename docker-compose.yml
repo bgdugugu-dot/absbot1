@@ -1,0 +1,18 @@
+services:
+  browser:
+    build: ./server
+    restart: unless-stopped
+    init: true
+    env_file: .env
+    ports:
+      - "127.0.0.1:8080:8080" # Never publish this on 0.0.0.0
+    volumes:
+      - profile:/data
+    shm_size: 1gb
+    security_opt:
+      - seccomp=./seccomp_profile.json # Lets Chromium use its own sandbox
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+volumes:
+  profile:

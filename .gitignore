@@ -1,0 +1,7 @@
+node_modules/
+.env
+server/profile/
+ios/*.xcodeproj
+ios/Info.plist
+build/
+.DS_Store

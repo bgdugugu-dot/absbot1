@@ -1,0 +1,36 @@
+name: Build IPA
+on:
+  workflow_dispatch:
+  push:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+permissions:
+  contents: write
+concurrency:
+  group: ios
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: Build without signing
+        working-directory: ios
+        run: |
+          xcodegen generate
+          xcodebuild -project CloudBrowser.xcodeproj -scheme CloudBrowser -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Package
+        run: |
+          mkdir -p out/Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/CloudBrowser.app out/Payload/
+          cd out && zip -qry CloudBrowser-unsigned.ipa Payload
+      - name: Publish in Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "cloud-browser-${{ github.run_number }}" out/CloudBrowser-unsigned.ipa \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Cloud Browser ${{ github.run_number }}" --notes "Unsigned IPA. Sign it with your certificate."
