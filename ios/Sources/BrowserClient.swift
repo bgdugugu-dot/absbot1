@@ -2,14 +2,6 @@ import Observation
 import SwiftUI
 import UIKit
 
-struct BrowserTab: Decodable, Identifiable, Equatable {
-    let id: Int
-    let url: String
-    let title: String
-
-    var name: String { title.isEmpty ? (url == "about:blank" ? "New tab" : url) : title }
-}
-
 struct ProxyAddress: Decodable, Identifiable, Equatable {
     let id: String
     let ip: String
@@ -18,31 +10,16 @@ struct ProxyAddress: Decodable, Identifiable, Equatable {
     var date: Date { Date(timeIntervalSince1970: at / 1000) }
 }
 
-struct ChatItem: Identifiable, Equatable {
-    let id = UUID()
-    let event: String
-    let text: String
-}
-
 private struct ServerMessage: Decodable {
-    struct Size: Decodable { let width: Double; let height: Double }
-    struct Item: Decodable { let event: String; let text: String? }
-
     let type: String
-    var active: Int?
-    var tabs: [BrowserTab]?
-    var viewport: Size?
-    var event: String?
-    var text: String?
+    var width: Double?
+    var height: Double?
+    var url: String?
     var message: String?
-    var items: [Item]?
-    var available: Bool?
     var running: Bool?
-    var humanControl: Bool?
-    var waiting: Bool?
     var server: String?
-    var ip: String?
     var on: Bool?
+    var ip: String?
     var canRotate: Bool?
     var current: String?
     var ips: [ProxyAddress]?
@@ -55,14 +32,8 @@ final class BrowserClient {
 
     private(set) var status: Status = .needsSetup
     private(set) var frame: UIImage?
-    private(set) var tabs: [BrowserTab] = []
-    private(set) var activeTab: Int?
-    private(set) var viewport = CGSize(width: 390, height: 700)
-    private(set) var chat: [ChatItem] = []
-    private(set) var aiAvailable = false
-    private(set) var aiRunning = false
-    private(set) var aiWaiting = false
-    private(set) var humanControl = false
+    /// The size of the remote screen, in the points that taps are sent in.
+    private(set) var screen = CGSize(width: 500, height: 900)
     private(set) var proxy: String?
     private(set) var proxyBusy = false
     private(set) var proxyOn = false
@@ -71,14 +42,12 @@ final class BrowserClient {
     private(set) var currentAddress: String?
     private(set) var proxyResult: String?
     var notice: String?
+    var pageToOpen: URL?
 
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
     @ObservationIgnored private var receiver: Task<Void, Never>?
     @ObservationIgnored private var wantedSize: CGSize?
     @ObservationIgnored private var resizeTask: Task<Void, Never>?
-
-    var currentTab: BrowserTab? { tabs.first { $0.id == activeTab } }
-    var canTouch: Bool { !aiRunning || humanControl }
 
     func connectIfNeeded() {
         if receiver == nil { connect() }
@@ -105,13 +74,14 @@ final class BrowserClient {
                         let message = try await task.receive()
                         guard let self, !Task.isCancelled else { return }
                         delay = 1
-                        self.handle(message)
+                        await self.handle(message)
                     }
                 } catch {
                     task.cancel(with: .goingAway, reason: nil)
                     guard let self, !Task.isCancelled else { return }
                     let refused = (task.response as? HTTPURLResponse)?.statusCode == 401
                     self.status = .failed(refused ? "The server refused the token." : error.localizedDescription)
+                    self.proxyBusy = false
                     if refused { return }
                 }
                 try? await Task.sleep(for: .seconds(delay))
@@ -135,9 +105,15 @@ final class BrowserClient {
         socket.send(.string(String(decoding: data, as: UTF8.self))) { _ in }
     }
 
-    /// Makes the remote page the size of the space it has on screen.
+    func send(_ type: String, at point: CGPoint, _ values: [String: Any] = [:]) {
+        send(type, values.merging(["x": Double(point.x), "y": Double(point.y)]) { $1 })
+    }
+
+    func command(_ name: String) { send("command", ["name": name]) }
+
+    /// Gives the remote screen the shape of the space it has here.
     func resize(to size: CGSize) {
-        guard size.width > 50, size.height > 50 else { return }
+        guard size.width > 50, size.height > 50, size != wantedSize else { return }
         wantedSize = size
         resizeTask?.cancel()
         resizeTask = Task { [weak self] in
@@ -152,14 +128,15 @@ final class BrowserClient {
         send("resize", ["width": Double(size.width), "height": Double(size.height)])
     }
 
-    private func handle(_ message: URLSessionWebSocketTask.Message) {
+    private func handle(_ message: URLSessionWebSocketTask.Message) async {
         if status != .connected {
             status = .connected
             sendSize()
         }
         switch message {
         case .data(let data):
-            if let image = UIImage(data: data) { frame = image }
+            // Decoding away from the main thread keeps scrolling smooth.
+            if let image = await UIImage(data: data)?.byPreparingForDisplay() { frame = image }
         case .string(let text):
             guard let message = try? JSONDecoder().decode(ServerMessage.self, from: Data(text.utf8)) else { return }
             handle(message)
@@ -170,12 +147,12 @@ final class BrowserClient {
 
     private func handle(_ message: ServerMessage) {
         switch message.type {
-        case "state":
-            tabs = message.tabs ?? []
-            activeTab = message.active
-            if let size = message.viewport { viewport = CGSize(width: size.width, height: size.height) }
-        case "history":
-            chat = (message.items ?? []).map { ChatItem(event: $0.event, text: $0.text ?? "") }
+        case "screen":
+            if let width = message.width, let height = message.height, width > 0, height > 0 {
+                screen = CGSize(width: width, height: height)
+            }
+        case "pageAddress":
+            pageToOpen = message.url.flatMap { URL(string: $0) }
         case "proxy":
             proxy = message.server
             proxyOn = message.on ?? false
@@ -188,20 +165,6 @@ final class BrowserClient {
             if finished { notice = proxyResult }
         case "error":
             notice = message.message
-        case "agent":
-            switch message.event {
-            case "status":
-                aiAvailable = message.available ?? false
-                aiRunning = message.running ?? false
-                aiWaiting = message.waiting ?? false
-                humanControl = message.humanControl ?? false
-            case "reset":
-                chat = []
-            case let event?:
-                chat.append(ChatItem(event: event, text: message.text ?? ""))
-            case nil:
-                break
-            }
         default:
             break
         }

@@ -1,0 +1,40 @@
+name: Test server
+on:
+  workflow_dispatch:
+  push:
+    paths: ["server/**", "docker-compose.yml", "seccomp_profile.json", ".github/workflows/server.yml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          printf 'ACCESS_TOKEN=%s\nSITES=localhost\n' "$(openssl rand -hex 32)" > .env
+          docker compose build browser
+      - name: Start as on the VPS, with Chrome's sandbox
+        run: |
+          docker compose up -d browser
+          for i in $(seq 40); do curl -fsS http://127.0.0.1:8080/health && ok=1 && break; sleep 2; done
+          docker compose logs browser
+          docker compose exec -T browser sh -c 'google-chrome-stable --version; ps -eo user:12,args | grep -E "[/]chrome .*--type=(zygote|renderer)" | head -4 | cut -c1-160'
+          test "$ok" = 1
+          docker compose exec -T browser sh -c '! ps -eo args | grep -q "[-]-no-sandbox"'
+      - name: Full test inside the image
+        run: |
+          docker compose cp server/test browser:/app/test
+          docker compose exec -T -u app browser timeout 170 node test/gateway.js
+          docker compose exec -T -u app -e NODE_ENV=test browser timeout 170 node test/desktop.js || { docker compose cp browser:/tmp/cb-fail.jpg fail.jpg; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: failure-picture
+          path: fail.jpg
+          if-no-files-found: ignore
+      - name: Stops cleanly
+        run: |
+          time docker compose stop browser
+          test "$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose ps -aq browser)")" = 0

@@ -26,7 +26,6 @@ const fail = (message) => Object.assign(new Error(message), { shown: true });
 function check({ protocol, host, port, username, password }) {
   if (!['http:', 'https:', 'socks5:'].includes(protocol)) throw fail('Use an http, https or socks5 proxy');
   if (!host || !port || Number(port) < 1 || Number(port) > 65535) throw fail('The proxy needs a host and a port');
-  if (protocol === 'socks5:' && username) throw fail('Chromium cannot use a SOCKS5 proxy with a password. Use its HTTP address instead.');
   return { server: `${protocol}//${host}:${port}`, ...(username ? { username, password } : {}) };
 }
 

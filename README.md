@@ -1,10 +1,10 @@
 # Cloud Browser
 
-Chromium runs on your VPS. A web app that you add to the iPhone's Home Screen
-shows it live and sends your taps and typing.
-Websites see the VPS's IP address.
+An ordinary Google Chrome runs on your VPS, on a virtual screen. The iPhone app shows that screen live and sends
+your touches and typing as mouse and keyboard input, like remote desktop software. Websites see the VPS's IP address,
+or the address of the proxy you set in the app.
 
-## 1. Set up the server (Ubuntu or Debian)
+## 1. Set up or update the server (Ubuntu or Debian, 64-bit PC)
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/bgdugugu-dot/absbot1/cloud-browser/setup-vps.sh
@@ -12,45 +12,27 @@ sudo bash setup-vps.sh
 ```
 
 It installs Docker, creates a token, gets an HTTPS certificate and prints the address and token for the app.
-Ports 80 and 443 must be free and open.
+Ports 80 and 443 must be free and open. Run it again to update: the token, sign-ins and proxy are kept.
 
 The address is public and the token is the only lock: whoever has it controls your signed-in accounts. To replace
 it, change `ACCESS_TOKEN` in `/opt/cloud-browser/.env` and run `docker compose up -d` there.
 
-## 2. Build the app
+## 2. Install the app
 
-Push this folder to a **private** GitHub repository. It builds by itself and puts
-`CloudBrowser-unsigned.ipa` in Releases. Sign the IPA with your certificate and install it.
+Take `CloudBrowser-unsigned.ipa` from Releases, sign it with your certificate and install it. Then enter the address
+and token in Settings.
 
-With a Mac: `brew install xcodegen`, then `cd ios && xcodegen generate` and open the project in Xcode.
-
-Change `com.example.cloudbrowser` in `ios/project.yml` if your provisioning profile needs another bundle ID.
-
-## 3. Connect
-
-Open the app and enter the address and the token.
-
-## Use your home IP instead
-
-Run a proxy at home, then enter it in the app under Settings, Proxy. It is saved on the VPS. A proxy changes only the
-IP address: sites that also check the browser can still refuse it.
-
-With an Evomi residential proxy (`rp.evomi.com:1000:user:password_country-FR`), the app adds a button: tap it for a new
-address, hold it to go back to an earlier one. Evomi can only give an address back while that connection is online.
-
-## If Chromium does not start
-
-"No usable sandbox" means the VPS blocks user namespaces, which Ubuntu 23.10 and later can do. Prefer
-allowing them on the host (`sysctl kernel.apparmor_restrict_unprivileged_userns=0`). `CHROMIUM_SANDBOX=0` in
-`.env` also works, but leaves only Docker between a hostile page and your VPS.
+- Tap clicks. Drag scrolls. Hold and drag moves things with the mouse button down. Hold and let go right-clicks.
+- The keyboard opens by itself for Chrome's address bar, and with the keyboard button for pages.
+- With an Evomi proxy (`rp.evomi.com:1000:user:password_country-FR`), a button gives a new address. Hold it for
+  earlier ones or to turn the proxy off. Evomi can only give an address back while that connection is online.
 
 ## Limits
 
-- No sound, downloads, file uploads or pinch to zoom. Dropdown menus may not appear in the picture: use the
-  keyboard's keys or ask the AI to choose.
-- Cloudflare Turnstile and similar checks may refuse a VPS address, even when you tap them yourself.
-- Addresses typed by you or the AI cannot point to private networks. A page's own redirects are not checked.
+- No sound, and files stay on the VPS.
+- Websites can still refuse the VPS or proxy address, or ask for a check.
 
 ## Test
 
-`cd server && npm ci && npx playwright install chromium && npm test`
+`cd server && npm ci && npm test` needs Google Chrome, Xvnc, openbox, xdotool, xclip, xrandr and ffmpeg.
+GitHub runs the same tests in the Docker image.

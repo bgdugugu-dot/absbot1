@@ -1,12 +1,8 @@
 {
   "name": "cloud-browser-server",
-  "version": "1.3.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "scripts": { "start": "node index.js", "test": "node test/smoke.js && node test/web.js && node test/proxy.js" },
-  "dependencies": {
-    "@anthropic-ai/sdk": "1.25.0",
-    "playwright": "1.63.0",
-    "ws": "8.23.4"
-  }
+  "scripts": { "start": "node index.js", "test": "node test/gateway.js && node test/desktop.js" },
+  "dependencies": { "ws": "8.23.4" }
 }

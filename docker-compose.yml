@@ -4,16 +4,20 @@ services:
     restart: unless-stopped
     init: true
     env_file: .env
+    environment:
+      TZ: ${TZ:-Europe/Paris}
     ports:
       - "127.0.0.1:8080:8080" # Never publish this on 0.0.0.0; Caddy adds HTTPS
     volumes:
       - profile:/data
     shm_size: 1gb
+    stop_grace_period: 15s
     security_opt:
-      - seccomp=./seccomp_profile.json # Lets Chromium use its own sandbox
+      - seccomp=./seccomp_profile.json # Lets Chrome use its own sandbox
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
       interval: 30s
+      start_period: 30s
   https:
     image: caddy:2-alpine
     restart: unless-stopped
