@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cloud Browser</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Browser">
+<meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#16181c" media="(prefers-color-scheme:dark)">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-forward" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L20 9.4M20 4.5v4.9h-4.9"/></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10h0M10.2 10h0M13.8 10h0M17.5 10h0M8 14.2h8"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+</svg>
+
+<form id="login" hidden>
+  <img src="/icon.png" alt="" width="72" height="72">
+  <h1>Cloud Browser</h1>
+  <label for="token">Access token</label>
+  <input id="token" type="password" autocomplete="current-password" required>
+  <p id="login-error" role="alert"></p>
+  <button class="primary">Connect</button>
+</form>
+
+<main id="app" hidden>
+  <form id="bar">
+    <input id="address" type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search or enter address" aria-label="Address">
+    <button type="button" id="reload" aria-label="Reload"><svg><use href="#i-reload"/></svg></button>
+  </form>
+  <div id="view">
+    <canvas id="page" role="img" aria-label="Remote page"></canvas>
+    <p id="status" role="status">Connecting…</p>
+    <p id="notice" role="alert" hidden></p>
+  </div>
+  <div id="keys" hidden>
+    <button data-key="Escape">Esc</button><button data-key="Tab">Tab</button>
+    <button data-key="ArrowLeft" aria-label="Left">←</button><button data-key="ArrowRight" aria-label="Right">→</button>
+    <button data-key="ArrowUp" aria-label="Up">↑</button><button data-key="ArrowDown" aria-label="Down">↓</button>
+    <button id="paste">Paste</button>
+  </div>
+  <nav id="tools">
+    <button id="back" aria-label="Back"><svg><use href="#i-back"/></svg></button>
+    <button id="forward" aria-label="Forward"><svg><use href="#i-forward"/></svg></button>
+    <button id="keyboard" aria-label="Keyboard" aria-pressed="false"><svg><use href="#i-keyboard"/></svg></button>
+    <button id="new" aria-label="New tab"><svg><use href="#i-plus"/></svg></button>
+    <button id="tabs" aria-label="Tabs"><span id="count">1</span></button>
+  </nav>
+  <textarea id="typing" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Type into the page" tabindex="-1"></textarea>
+</main>
+
+<dialog id="sheet" aria-labelledby="sheet-title">
+  <header><h2 id="sheet-title">Tabs</h2><button id="done">Done</button></header>
+  <ul id="list"></ul>
+</dialog>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

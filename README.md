@@ -1,7 +1,18 @@
 # Cloud Browser
 
-Chromium runs on your VPS. The iPhone app shows it live, sends your taps and typing, and lets an AI drive it.
+Chromium runs on your VPS. A web app that you add to the iPhone's Home Screen
+shows it live and sends your taps and typing.
 Websites see the VPS's IP address.
+
+## Quick setup (Ubuntu or Debian)
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/bgdugugu-dot/absbot1/cloud-browser/setup-vps.sh
+sudo bash setup-vps.sh
+```
+
+Then open the address it prints in Safari with Tailscale on, tap Share, Add to Home Screen, open the icon and enter
+the token. The steps below do the same by hand; the native app in part 2 is optional and has not been compiled yet.
 
 ## 1. Start the server
 
@@ -23,7 +34,7 @@ To use the AI, set `ANTHROPIC_API_KEY` in `.env`, then run `docker compose up -d
 
 ## 2. Build the app
 
-Push this folder to a GitHub repository. It builds by itself and puts
+Push this folder to a **private** GitHub repository. It builds by itself and puts
 `CloudBrowser-unsigned.ipa` in Releases. Sign the IPA with your certificate and install it.
 
 With a Mac: `brew install xcodegen`, then `cd ios && xcodegen generate` and open the project in Xcode.

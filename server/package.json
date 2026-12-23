@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "scripts": { "start": "node index.js", "test": "node test/smoke.js" },
+  "scripts": { "start": "node index.js", "test": "node test/smoke.js && node test/web.js" },
   "dependencies": {
     "@anthropic-ai/sdk": "1.25.0",
     "playwright": "1.63.0",

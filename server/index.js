@@ -1,4 +1,5 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
 import { Agent } from './agent.js';
@@ -11,7 +12,14 @@ if (TOKEN.length < 24) {
 }
 
 const hash = (s) => createHash('sha256').update(s).digest();
-const allowed = (req) => timingSafeEqual(hash(req.headers.authorization || ''), hash(`Bearer ${TOKEN}`));
+const same = (a, b) => timingSafeEqual(hash(a), hash(b));
+// The web app gets a cookie made from the token, so changing the token signs every device out.
+const SESSION = createHmac('sha256', TOKEN).update('web-session').digest('hex');
+const COOKIE = '__Host-session';
+const hasCookie = (req) => same(/(?:^|; )__Host-session=([^;]*)/.exec(req.headers.cookie || '')?.[1] || '', SESSION);
+const sameOrigin = (req) => { try { return new URL(req.headers.origin).host === req.headers.host; } catch { return false; } };
+// The native app sends the token and no Origin. A web page must be our own and signed in.
+const allowed = (req) => (req.headers.origin ? sameOrigin(req) && hasCookie(req) : same(req.headers.authorization || '', `Bearer ${TOKEN}`));
 
 const browser = new Browser();
 await browser.start({
@@ -66,14 +74,38 @@ const ORDERED = new Set(['tap', 'scroll', 'text', 'key']);
 // While the AI works, the page is view-only until the person takes control.
 const HANDS = new Set([...ORDERED, 'navigate', 'back', 'forward', 'reload', 'newTab', 'selectTab', 'closeTab']);
 
-const http = createServer((req, res) => {
-  res.writeHead(req.url === '/health' ? 200 : 404).end(req.url === '/health' ? 'ok' : '');
+const FILES = Object.fromEntries([
+  ['/', 'index.html', 'text/html; charset=utf-8'],
+  ['/app.js', 'app.js', 'text/javascript; charset=utf-8'],
+  ['/style.css', 'style.css', 'text/css; charset=utf-8'],
+  ['/icon.png', 'icon.png', 'image/png'],
+  ['/manifest.webmanifest', 'manifest.webmanifest', 'application/manifest+json'],
+].map(([path, file, type]) => [path, { type, body: readFileSync(new URL(`./public/${file}`, import.meta.url)) }]));
+
+const http = createServer(async (req, res) => {
+  res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cache-Control', 'no-cache');
+  const end = (code, body = '') => res.writeHead(code).end(body);
+  const path = req.url.split('?')[0];
+  if (path === '/health') return end(200, 'ok');
+  if (path === '/session') return end(hasCookie(req) ? 204 : 401);
+  if (path === '/login' && req.method === 'POST') {
+    let body = '';
+    try { for await (const part of req) if ((body += part).length > 1024) return end(413); } catch { return; }
+    if (!sameOrigin(req) || !same(body, TOKEN)) return end(401);
+    res.setHeader('Set-Cookie', `${COOKIE}=${SESSION}; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Strict`);
+    return end(204);
+  }
+  if (req.method !== 'GET' || !Object.hasOwn(FILES, path)) return end(404);
+  res.setHeader('Content-Type', FILES[path].type);
+  end(200, FILES[path].body);
 });
 const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
 
 http.on('upgrade', (req, socket, head) => {
-  // Browsers always send Origin; the app does not. This keeps web pages out.
-  if (!allowed(req) || req.headers.origin) return socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+  if (!allowed(req)) return socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
   wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws));
 });
 

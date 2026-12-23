@@ -1,0 +1,54 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f4f5f7; --field: #e3e6ea; --line: #d3d7dd; --text: #16181c; --muted: #5d6672; --accent: #0b6b5d; --on-accent: #fff;
+  font: 17px/1.4 -apple-system, system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #16181c; --field: #272b31; --line: #31363d; --text: #eceef1; --muted: #9aa4b0; --accent: #57c7b4; --on-accent: #06231e; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--bg); color: var(--text); -webkit-text-size-adjust: 100%; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; min-width: 44px; min-height: 44px; touch-action: manipulation; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+button:active { opacity: .5; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+svg { width: 24px; height: 24px; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+input { font: inherit; color: inherit; width: 100%; min-width: 0; height: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--field); }
+input::placeholder { color: var(--muted); }
+
+#app { position: fixed; inset: 0 0 auto; height: var(--height, 100dvh); display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+#bar { display: flex; gap: 4px; padding: 6px 6px 6px 12px; }
+#view { position: relative; flex: 1; min-height: 0; overflow: hidden; border-block: 1px solid var(--line); }
+#page { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#status { position: absolute; inset: 0; margin: 0; padding: 24px; display: grid; place-content: center; text-align: center; background: var(--bg); color: var(--muted); }
+#status:empty { display: none; }
+#notice { position: absolute; left: 50%; bottom: 14px; translate: -50% 0; width: max-content; max-width: calc(100% - 28px); margin: 0; padding: 10px 16px; border-radius: 12px; background: var(--text); color: var(--bg); font-size: 15px; }
+#tools { display: flex; justify-content: space-around; padding: 4px 8px max(4px, env(safe-area-inset-bottom)); }
+#tools button { flex: 1; }
+.typing #tools { padding-bottom: 4px; }
+#keyboard[aria-pressed=true] { color: var(--accent); }
+#count { display: grid; place-content: center; width: 24px; height: 24px; margin: auto; border: 1.8px solid; border-radius: 7px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+#keys { display: flex; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--line); }
+#keys button { flex: 1; min-width: 0; font-size: 15px; }
+#typing { position: absolute; left: 0; bottom: 60px; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; resize: none; font-size: 16px; pointer-events: none; }
+
+#login { min-height: 100%; max-width: 380px; margin: auto; padding: 24px; display: flex; flex-direction: column; justify-content: center; }
+#login img { border-radius: 17px; }
+#login h1 { font-size: 28px; line-height: 1.2; margin: 18px 0 24px; }
+#login label { font-size: 15px; color: var(--muted); margin-bottom: 6px; }
+#login-error { min-height: 1.4em; margin: 8px 0; font-size: 15px; color: #c0392b; }
+@media (prefers-color-scheme: dark) { #login-error { color: #ff8a7a; } }
+.primary { height: 50px; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+
+#sheet { width: 100%; max-width: 560px; max-height: 75%; margin: auto auto 0; padding: 0 0 env(safe-area-inset-bottom); border: 0; border-radius: 18px 18px 0 0; background: var(--bg); color: var(--text); }
+#sheet::backdrop { background: rgb(0 0 0 / .4); }
+#sheet header { display: flex; justify-content: space-between; align-items: center; padding: 8px 18px; }
+#sheet h2 { font-size: 20px; margin: 0; }
+#sheet header button { color: var(--accent); font-weight: 600; }
+#list { list-style: none; margin: 0; padding: 0 0 12px; }
+#list li { display: flex; align-items: center; padding: 0 8px 0 18px; border-top: 1px solid var(--line); }
+#list .open { flex: 1; min-width: 0; padding: 10px 0; text-align: left; }
+#list strong, #list small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#list strong { font-weight: 500; }
+#list [aria-current] strong { color: var(--accent); font-weight: 600; }
+#list small { color: var(--muted); }

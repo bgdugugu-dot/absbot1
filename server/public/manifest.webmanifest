@@ -1,0 +1,1 @@
+{ "name": "Cloud Browser", "short_name": "Browser", "start_url": "/", "display": "standalone", "background_color": "#16181c", "theme_color": "#16181c", "icons": [{ "src": "/icon.png", "sizes": "512x512", "type": "image/png" }] }

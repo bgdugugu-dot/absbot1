@@ -93,6 +93,14 @@ export class Browser extends EventEmitter {
     this.context.on('page', (p) => this.#adopt(p, true).catch((e) => console.error('tab:', e.message)));
     for (const p of this.context.pages()) await this.#adopt(p, true);
     if (!this.pages.size) await this.newTab();
+    // Pages can change their title at any time without an event, so look for it.
+    setInterval(async () => {
+      const state = await this.state().catch(() => null);
+      const text = JSON.stringify(state);
+      if (!state || text === this.lastState) return;
+      this.lastState = text;
+      this.emit('state', state);
+    }, 1000).unref();
   }
 
   get page() {
