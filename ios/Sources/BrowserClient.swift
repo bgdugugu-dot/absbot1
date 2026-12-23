@@ -42,6 +42,7 @@ private struct ServerMessage: Decodable {
     var waiting: Bool?
     var server: String?
     var ip: String?
+    var on: Bool?
     var canRotate: Bool?
     var current: String?
     var ips: [ProxyAddress]?
@@ -64,6 +65,7 @@ final class BrowserClient {
     private(set) var humanControl = false
     private(set) var proxy: String?
     private(set) var proxyBusy = false
+    private(set) var proxyOn = false
     private(set) var canRotate = false
     private(set) var addresses: [ProxyAddress] = []
     private(set) var currentAddress: String?
@@ -176,6 +178,7 @@ final class BrowserClient {
             chat = (message.items ?? []).map { ChatItem(event: $0.event, text: $0.text ?? "") }
         case "proxy":
             proxy = message.server
+            proxyOn = message.on ?? false
             canRotate = message.canRotate ?? false
             addresses = message.ips ?? []
             currentAddress = message.current

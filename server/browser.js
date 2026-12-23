@@ -71,12 +71,16 @@ function outline(prefix) {
   return lines.join('\n');
 }
 
+const IP_CHECK = process.env.IP_CHECK_URL || 'https://api.ipify.org/';
+
 export class Browser extends EventEmitter {
   pages = new Map();
   nextId = 1;
   active = null;
   viewport = { width: 390, height: 700 };
   lastFrame = null;
+  reopening = new Map();
+  unopened = [];
 
   async start({ profileDir, headless = true, sandbox = true, proxy }) {
     this.options = { profileDir, headless, sandbox };
@@ -159,7 +163,7 @@ export class Browser extends EventEmitter {
   }
 
   // Serialised so that quick tab changes cannot leave two streams running.
-  #cast() {
+  #cast(tries = 6) {
     this.casting = (this.casting || Promise.resolve()).then(async () => {
       await this.cdp?.detach().catch(() => {});
       const page = this.pages.get(this.active);
@@ -176,7 +180,11 @@ export class Browser extends EventEmitter {
         format: 'jpeg', quality: Number(process.env.JPEG_QUALITY || 65),
         maxWidth: this.viewport.width * 2, maxHeight: this.viewport.height * 2,
       });
-    }).catch((e) => console.error('screencast:', e.message));
+    }).catch((e) => {
+      // Chromium can refuse while it is still switching tabs.
+      if (tries > 1 && !this.closing) setTimeout(() => this.#cast(tries - 1), 300);
+      else if (!this.closing) console.error('screencast:', e.message);
+    });
     return this.casting;
   }
 
@@ -219,7 +227,11 @@ export class Browser extends EventEmitter {
     if (this.restarting) throw new Error('The proxy is already being changed');
     this.restarting = true;
     const old = this.proxy;
-    const urls = [...this.pages.values()].map((p) => p.url()).filter((u) => /^https?:/.test(u));
+    // A tab that is still being reopened from the last change is not on its own address yet.
+    const urls = [...this.pages.values()].map((p) => this.reopening.get(p) ?? p.url())
+      .concat(this.unopened).filter((u) => /^https?:/.test(u) && u !== IP_CHECK);
+    this.unopened = [];
+    this.reopening.clear();
     try {
       await this.#restart(proxy);
       try {
@@ -247,17 +259,28 @@ export class Browser extends EventEmitter {
 
   #reopen(urls) {
     if (!urls.length) urls = ['about:blank']; // Leave the page that showed the address
+    const context = this.context;
+    this.unopened = urls.slice(1);
+    const first = this.page;
     urls.forEach(async (url, i) => {
+      let page = first;
       try {
-        const page = i === 0 ? this.page : await this.context.newPage();
+        if (i) {
+          page = await context.newPage();
+          if (context !== this.context) return;
+          this.unopened.splice(this.unopened.indexOf(url), 1);
+        }
+        this.reopening.set(page, url);
         await page.goto(url, { waitUntil: 'commit' });
-      } catch { /* the tab shows its own error */ }
+      } catch { /* the tab shows its own error */ } finally {
+        if (context === this.context) this.reopening.delete(page);
+      }
     });
   }
 
   async publicIp() {
     const page = this.page;
-    const reply = await page.goto(process.env.IP_CHECK_URL || 'https://api.ipify.org/', { timeout: 20_000 });
+    const reply = await page.goto(IP_CHECK, { timeout: 20_000 });
     const ip = (await reply.text()).trim();
     if (!reply.ok() || !isIP(ip)) throw new Error(`x: status ${reply.status()}`);
     return ip;

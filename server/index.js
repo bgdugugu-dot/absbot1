@@ -25,10 +25,12 @@ const allowed = (req) => (req.headers.origin ? sameOrigin(req) && hasCookie(req)
 const PROFILE = process.env.PROFILE_DIR || './profile';
 const PROXY_FILE = `${PROFILE}-proxy.json`;
 const browser = new Browser();
+let kept = null; // The proxy in Settings, also while it is switched off
 function startProxy() {
-  const { ips: _, ...stored } = loadProxy(PROXY_FILE) || {};
+  const { ips: _, off, ...stored } = loadProxy(PROXY_FILE) || {};
   const proxy = stored.server ? stored : parseProxy(process.env.BROWSER_PROXY);
-  return canRotate(proxy) && !sessionOf(proxy) ? withSession(proxy) : proxy;
+  kept = canRotate(proxy) && !sessionOf(proxy) ? withSession(proxy) : proxy;
+  return off ? null : kept;
 }
 browser.on('gone', () => process.exit(1)); // Docker restarts it
 await browser.start({
@@ -61,30 +63,31 @@ let ips = saved?.ips || [];
 let proxyInfo;
 const tell = (extra) => {
   proxyInfo = {
-    type: 'proxy', server: browser.proxy?.server ?? null, canRotate: canRotate(browser.proxy),
-    current: sessionOf(browser.proxy), ips, ...extra,
+    type: 'proxy', server: kept?.server ?? null, on: !!browser.proxy, canRotate: canRotate(kept),
+    current: sessionOf(kept), ips, ...extra,
   };
   broadcast(proxyInfo);
 };
 tell();
 
-async function setProxy(getProxy) {
+async function setProxy(getProxy, on = true) {
   if (agent.running) throw new Error('Stop the AI first.');
   if (browser.restarting) throw new Error('The address is already being changed.');
   try {
-    const old = browser.proxy;
+    const old = kept;
     const proxy = getProxy(old);
     tell({ running: true });
-    const ip = await browser.setProxy(proxy);
+    const ip = await browser.setProxy(on ? proxy : null);
+    kept = proxy;
     if (!sameAccount(old, proxy)) ips = [];
     let message;
-    if (canRotate(proxy)) {
+    if (on && canRotate(proxy)) {
       const id = sessionOf(proxy);
       const before = ips.find((x) => x.id === id);
       if (before && before.ip !== ip) message = `${before.ip} is no longer available. You got ${ip} instead.`;
       ips = [{ id, ip, at: Date.now() }, ...ips.filter((x) => x.id !== id)].slice(0, 20);
     }
-    saveProxy(PROXY_FILE, proxy && { ...proxy, ips });
+    saveProxy(PROXY_FILE, proxy && { ...proxy, ips, ...(on ? {} : { off: true }) });
     tell({ ip, message });
   } catch (e) { tell({ message: e.message.split('\n')[0] }); }
 }
@@ -116,6 +119,10 @@ const ACTIONS = {
   agentStop: () => agent.stop(),
   agentReset: () => agent.reset(),
   proxy: (m) => setProxy(() => enterProxy(m.url)),
+  proxySwitch: (m) => setProxy((old) => {
+    if (!old) throw new Error('Enter a proxy in Settings first.');
+    return old;
+  }, !!m.on),
   proxyNew: () => setProxy((old) => withSession(evomi(old))),
   proxyUse: (m) => setProxy((old) => {
     if (!ips.some((x) => x.id === m.id)) throw new Error('That address is not in the list any more.');

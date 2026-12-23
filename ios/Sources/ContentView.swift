@@ -161,9 +161,13 @@ struct ContentView: View {
             if client.canRotate {
                 // Tap for a new address, hold to go back to an earlier one.
                 Menu {
-                    AddressPicker()
+                    Button(client.proxyOn ? "Turn Off Proxy" : "Turn On Proxy", systemImage: "power") {
+                        client.send("proxySwitch", ["on": !client.proxyOn])
+                    }
+                    Section("Previous IPs") { AddressPicker() }
                 } label: {
                     Label("New IP", systemImage: "arrow.triangle.2.circlepath")
+                        .foregroundStyle(client.proxyOn ? Color.accentColor : Color.secondary)
                 } primaryAction: {
                     client.send("proxyNew")
                 }

@@ -88,14 +88,14 @@ struct AddressPicker: View {
             Button {
                 client.send("proxyUse", ["id": address.id])
             } label: {
-                if address.id == client.currentAddress {
+                if client.proxyOn, address.id == client.currentAddress {
                     Label(address.ip, systemImage: "checkmark")
                 } else {
                     Text(address.ip)
                     Text(address.date, format: .relative(presentation: .named))
                 }
             }
-            .disabled(address.id == client.currentAddress)
+            .disabled(client.proxyOn && address.id == client.currentAddress)
         }
     }
 }
@@ -177,7 +177,12 @@ struct SettingsView: View {
     private var proxySection: some View {
         Section {
             if let current = client.proxy {
-                LabeledContent("In use", value: current)
+                Toggle("Use Proxy", isOn: Binding(
+                    get: { client.proxyOn },
+                    set: { client.send("proxySwitch", ["on": $0]) }
+                ))
+                .disabled(client.proxyBusy)
+                LabeledContent("Address", value: current)
             }
             if client.canRotate {
                 Button("New IP") { client.send("proxyNew") }.disabled(client.proxyBusy)

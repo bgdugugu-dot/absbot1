@@ -40,8 +40,8 @@ const proxy = await listen((q, r) => {
 const base = `http://127.0.0.1:${site.address().port}`, p = proxy.address().port, token = 'p'.repeat(32), port = 18083;
 const PROFILE_DIR = join(mkdtempSync(join(tmpdir(), 'cb-')), 'profile'), file = `${PROFILE_DIR}-proxy.json`;
 const boot = async () => { const s = spawn(process.execPath, ['index.js'], { env: { ...process.env, ACCESS_TOKEN: token, PORT: port, PROFILE_DIR, ALLOW_PRIVATE: '1', ANTHROPIC_API_KEY: '', BROWSER_PROXY: '', TEST_CHROMIUM_ARGS: '--host-resolver-rules=MAP rp.evomi.com 127.0.0.1', IP_CHECK_URL: `${base}/ip` }, stdio: ['ignore', 'pipe', 'inherit'] }); await new Promise((r, j) => { s.stdout.once('data', r); s.once('exit', () => j(new Error('exited'))); }); return s; };
-let srv = await boot(), info, state;
-const join_ = () => new Promise((r) => { const w = new WebSocket(`ws://127.0.0.1:${port}`, { headers: { authorization: `Bearer ${token}` } }); w.on('message', (d, b) => { if (b) return; const m = JSON.parse(d); if (m.type === 'proxy') info = m; if (m.type === 'state') state = m; }); w.on('open', () => r(w)); });
+let srv = await boot(), info, state, frames = 0;
+const join_ = () => new Promise((r) => { const w = new WebSocket(`ws://127.0.0.1:${port}`, { headers: { authorization: `Bearer ${token}` } }); w.on('message', (d, b) => { if (b) { frames++; return; } const m = JSON.parse(d); if (m.type === 'proxy') info = m; if (m.type === 'state') state = m; }); w.on('open', () => r(w)); });
 const until = async (f, what) => { for (let i = 0; i < 250; i++) { if (f()) return; await new Promise((r) => setTimeout(r, 100)); } throw new Error(`Timed out: ${what} ${JSON.stringify({ info, state })}`); };
 try {
   let ws = await join_(); const send = (m) => ws.send(JSON.stringify(m)); const title = (t) => state?.tabs.some((x) => x.title === t);
@@ -67,6 +67,18 @@ try {
   await until(() => title(info.ips[0].ip), 'tab through second address');
   tx({ type: 'proxyUse', id: first.id }); await until(() => info.current === first.id && info.ip, 'back'); assert.equal(info.ip, first.ip); assert.equal(info.ips.length, 2); assert(!info.message);
   console.log('ok  new address and back to the earlier one');
+  tx({ type: 'proxySwitch', on: false }); await until(() => info.on === false && info.ip === '198.51.100.1', 'off');
+  assert.equal(info.ips.length, 2); assert(info.server); await until(() => title('direct'), 'direct tab');
+  tx({ type: 'newTab' }); await until(() => state.tabs.length === 2, 'second tab'); tx({ type: 'navigate', url: `${base}/b` });
+  await until(() => state.tabs.filter((x) => /\/[ab]$/.test(x.url)).length === 2, 'two pages');
+  for (const on of [true, false, true, false]) { info = null; tx({ type: 'proxySwitch', on }); await until(() => info && !info.running && info.on === on, 'quick switch'); }
+  await until(() => state.tabs.length === 2 && ['a', 'b'].every((x) => state.tabs.some((y) => y.url === `${base}/${x}`)), 'both tabs kept');
+  frames = 0; tx({ type: 'scroll', x: 5, y: 5, dx: 0, dy: 1 }); tx({ type: 'reload' }); await until(() => frames > 0, 'picture after quick changes');
+  console.log('ok  tabs and picture kept through quick changes');
+  ws.close(); srv.kill(); await new Promise((r) => srv.once('exit', r)); srv = await boot(); info = null; ws = await join_(); await until(() => info, 'info off');
+  assert.equal(info.on, false); assert.equal(info.ips.length, 2);
+  ws.send(JSON.stringify({ type: 'proxySwitch', on: true })); await until(() => info.on && info.ip === first.ip, 'on again'); assert.equal(info.current, first.id);
+  console.log('ok  proxy switched off and on, same address, kept after a restart');
   const second = info.ips[1]; gone = second.id;
   tx({ type: 'proxyUse', id: second.id }); await until(() => info.current === second.id && info.ip, 'gone'); assert.match(info.message, /no longer available/);
   tx({ type: 'proxyUse', id: 'nope' }); await until(() => /not in the list/.test(info.message), 'unknown id');
