@@ -2,7 +2,8 @@ name: Runner probe
 on: push
 permissions: {}
 jobs:
-  linux:
-    runs-on: ubuntu-latest
+  mac:
+    strategy: {fail-fast: false, matrix: {os: [macos-14, macos-26, macos-15-intel]}}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 2
-    steps: [{run: "uname -a"}]
+    steps: [{run: "xcodebuild -version"}]
