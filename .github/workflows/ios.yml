@@ -7,7 +7,11 @@ permissions:
   contents: write
 jobs:
   build:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +32,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Several Macs may finish; the first one publishes.
           gh release create "cloud-browser-${{ github.run_number }}" out/CloudBrowser-unsigned.ipa \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Cloud Browser ${{ github.run_number }}" --notes "Unsigned IPA. Sign it with your certificate."
+            --title "Cloud Browser ${{ github.run_number }}" --notes "Unsigned IPA. Sign it with your certificate." \
+            || gh release view "cloud-browser-${{ github.run_number }}" --repo "$GITHUB_REPOSITORY"
