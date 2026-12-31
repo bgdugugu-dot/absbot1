@@ -12,6 +12,7 @@ struct ProxyAddress: Decodable, Identifiable, Equatable {
 
 private struct ServerMessage: Decodable {
     let type: String
+    var beat: Bool?
     var width: Double?
     var height: Double?
     var url: String?
@@ -59,6 +60,8 @@ final class BrowserClient {
     @ObservationIgnored private var askedForPicture = Date.distantPast
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
     @ObservationIgnored private var receiver: Task<Void, Never>?
+    @ObservationIgnored private var lastHeard = ContinuousClock.now
+    @ObservationIgnored private var beats = false
     @ObservationIgnored private var wantedSize: CGSize?
     @ObservationIgnored private var resizeTask: Task<Void, Never>?
 
@@ -81,19 +84,37 @@ final class BrowserClient {
                 let task = URLSession.shared.webSocketTask(with: request)
                 task.maximumMessageSize = 16 * 1024 * 1024
                 self?.socket = task
+                self?.beats = false
+                self?.lastHeard = .now
                 task.resume()
+                // A phone that changes network can keep a dead connection open for minutes. The server speaks
+                // every 2 seconds, so a longer silence means starting again.
+                let watch = Task { [weak self] in
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(1))
+                        guard let self, !Task.isCancelled else { return }
+                        if self.lastHeard.duration(to: .now) > .seconds(self.beats ? 6 : 15), self.beats || self.status != .connected {
+                            task.cancel(with: .goingAway, reason: nil)
+                            return
+                        }
+                    }
+                }
+                defer { watch.cancel() }
                 do {
                     while true {
                         let message = try await task.receive()
                         guard let self, !Task.isCancelled else { return }
                         delay = 1
+                        self.lastHeard = .now
                         self.handle(message)
                     }
                 } catch {
                     task.cancel(with: .goingAway, reason: nil)
                     guard let self, !Task.isCancelled else { return }
                     let refused = (task.response as? HTTPURLResponse)?.statusCode == 401
-                    self.status = .failed(refused ? "The server refused the token." : error.localizedDescription)
+                    // The first loss only shows "Connecting" over the last picture.
+                    self.status = refused ? .failed("The server refused the token.")
+                        : self.status == .connected ? .connecting : .failed(error.localizedDescription)
                     self.proxyBusy = false
                     if refused { return }
                 }
@@ -183,6 +204,7 @@ final class BrowserClient {
     private func handle(_ message: ServerMessage) {
         switch message.type {
         case "screen":
+            beats = message.beat ?? false
             if let width = message.width, let height = message.height, width > 0, height > 0 {
                 screen = CGSize(width: width, height: height)
             }

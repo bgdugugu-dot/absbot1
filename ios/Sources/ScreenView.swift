@@ -15,6 +15,7 @@ struct ScreenView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: RemoteScreen, context: Context) {
+        view.typing = typing
         view.client = client
         view.onTyping = { on in if typing != on { typing = on } }
         let wanted = typing
@@ -28,7 +29,12 @@ struct ScreenView: UIViewRepresentable {
 final class RemoteScreen: UIView, UIKeyInput, UIGestureRecognizerDelegate {
     weak var client: BrowserClient?
     var onTyping: ((Bool) -> Void)?
+    /// While the keyboard is up the remote screen keeps its size, and the picture moves up instead.
+    var typing = false
     private var picture: CALayer?
+    private var fullSize = CGSize.zero
+    private var lastTap = CGFloat.zero
+    private var shift = CGFloat.zero
 
     private var lastPan = CGPoint.zero
     private var unsent = CGPoint.zero
@@ -40,7 +46,7 @@ final class RemoteScreen: UIView, UIKeyInput, UIGestureRecognizerDelegate {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = .systemBackground
+        backgroundColor = .white
         clipsToBounds = true
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
@@ -65,9 +71,17 @@ final class RemoteScreen: UIView, UIKeyInput, UIGestureRecognizerDelegate {
         super.layoutSubviews()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        picture?.frame = bounds
+        let covered = (typing || isFirstResponder) && bounds.width == fullSize.width && bounds.height < fullSize.height
+        if covered {
+            // Keeps the place that was tapped in the middle of what the keyboard leaves free.
+            shift = min(max(0, lastTap - bounds.height / 2), fullSize.height - bounds.height)
+        } else {
+            fullSize = bounds.size
+            shift = 0
+        }
+        picture?.frame = CGRect(x: 0, y: -shift, width: fullSize.width, height: fullSize.height)
         CATransaction.commit()
-        client?.resize(to: bounds.size)
+        client?.resize(to: fullSize)
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -79,22 +93,35 @@ final class RemoteScreen: UIView, UIKeyInput, UIGestureRecognizerDelegate {
 
     private var scale: CGFloat {
         guard let screen = client?.screen else { return 1 }
-        return max(0.01, min(bounds.width / screen.width, bounds.height / screen.height))
+        return max(0.01, min(fullSize.width / screen.width, fullSize.height / screen.height))
     }
 
     private func remote(_ point: CGPoint) -> CGPoint {
         guard let screen = client?.screen else { return point }
-        return CGPoint(x: (point.x - (bounds.width - screen.width * scale) / 2) / scale,
-                       y: (point.y - (bounds.height - screen.height * scale) / 2) / scale)
+        return CGPoint(x: (point.x - (fullSize.width - screen.width * scale) / 2) / scale,
+                       y: (point.y + shift - (fullSize.height - screen.height * scale) / 2) / scale)
     }
 
     // MARK: Touch
 
     @objc private func tapped(_ gesture: UITapGestureRecognizer) {
-        let point = remote(gesture.location(in: self))
+        let place = gesture.location(in: self)
+        let point = remote(place)
+        if !typing { lastTap = place.y }
+        mark(place)
         client?.send("tap", at: point)
         // Chrome's address bar: the keyboard is always wanted there.
         if let width = client?.screen.width, (40...88).contains(point.y), point.x > 85, point.x < width - 120 { onTyping?(true) }
+    }
+
+    /// Shows at once that a tap was felt, before the remote page answers.
+    private func mark(_ place: CGPoint) {
+        let dot = UIView(frame: CGRect(x: place.x - 16, y: place.y - 16, width: 32, height: 32))
+        dot.backgroundColor = UIColor.systemGray.withAlphaComponent(0.45)
+        dot.layer.cornerRadius = 16
+        dot.isUserInteractionEnabled = false
+        addSubview(dot)
+        UIView.animate(withDuration: 0.35, animations: { dot.alpha = 0 }, completion: { _ in dot.removeFromSuperview() })
     }
 
     @objc private func panned(_ gesture: UIPanGestureRecognizer) {
