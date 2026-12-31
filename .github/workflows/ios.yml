@@ -1,8 +1,6 @@
 name: Build IPA
 on:
   workflow_dispatch:
-  push:
-    paths: ["ios/**"]
 permissions:
   contents: write
 jobs:

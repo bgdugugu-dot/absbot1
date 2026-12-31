@@ -5,3 +5,4 @@ ios/*.xcodeproj
 ios/Info.plist
 build/
 .DS_Store
+ios/build/

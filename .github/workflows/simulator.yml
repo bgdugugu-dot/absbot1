@@ -1,8 +1,6 @@
 name: Test app
 on:
   workflow_dispatch:
-  push:
-    paths: ["ios/**", "tools/**", ".github/workflows/simulator.yml"]
 jobs:
   simulator:
     # Runs the app against a recorded screen and keeps what it showed.
