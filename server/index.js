@@ -1,9 +1,11 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
+import { cpus, loadavg } from 'node:os';
 import { WebSocketServer } from 'ws';
 import { Desktop } from './desktop.js';
 import { Gateway, publicIp } from './gateway.js';
 import { canRotate, loadProxy, parseProxy, sameAccount, saveProxy, sessionOf, withSession } from './proxy.js';
+import { LEVELS } from './video.js';
 
 const TOKEN = process.env.ACCESS_TOKEN || '';
 if (TOKEN.length < 24) {
@@ -17,23 +19,8 @@ const allowed = (req) => !req.headers.origin && timingSafeEqual(hash(req.headers
 const DATA = process.env.DATA_DIR || './data';
 const PROXY_FILE = `${DATA}/profile-proxy.json`;
 
-// --- Clients: each gets the newest picture as soon as it has taken the last one ---
 const clients = new Set();
 const broadcast = (msg) => { const text = JSON.stringify(msg); for (const ws of clients) ws.send(text); };
-function show(ws, jpeg) {
-  if (ws.busy) { ws.next = jpeg; return; }
-  ws.busy = true;
-  ws.send(jpeg, () => {
-    const check = () => {
-      if (ws.readyState !== ws.OPEN) return;
-      if (ws.bufferedAmount > 60_000) return setTimeout(check, 15);
-      ws.busy = false;
-      const next = ws.next; ws.next = null;
-      if (next) show(ws, next);
-    };
-    check();
-  });
-}
 
 // --- Proxy: kept while it is switched off; its password never leaves this machine ---
 const { ips: savedIps, off, ...stored } = loadProxy(PROXY_FILE) || {};
@@ -84,8 +71,52 @@ const desktop = new Desktop({
   chrome: process.env.CHROME || 'google-chrome-stable', args: (process.env.CHROME_ARGS || '').split(' ').filter(Boolean),
 });
 desktop.on('gone', () => process.exit(1)); // Docker restarts it
-desktop.on('frame', (jpeg) => { for (const ws of clients) show(ws, jpeg); });
 desktop.on('size', (size) => broadcast({ type: 'screen', ...size }));
+
+// --- Video: the app confirms every picture. One that falls behind gets nothing more until it has caught up,
+// then a fresh full picture at a lighter setting. That keeps the delay short on any connection.
+const CONFIG = 1, FULL = 2, CHANGE = 3, MAX_WAITING = 12;
+let number = 0, cleanSince = Date.now(), patience = 20_000, startedAt = 0;
+const pack = (kind, body) => { const head = Buffer.alloc(5); head[0] = kind; head.writeUInt32BE(number, 1); return Buffer.concat([head, body]); };
+function restartVideo(change = 0) {
+  const level = Math.min(LEVELS.length - 1, Math.max(0, desktop.video.level + change));
+  desktop.video.level = level;
+  startedAt = Date.now();
+  desktop.video.start(desktop.pixels);
+}
+desktop.video.on('config', (body) => { for (const ws of clients) ws.send(pack(CONFIG, body)); });
+desktop.video.on('picture', (body, full) => {
+  number = (number + 1) >>> 0;
+  let message;
+  for (const ws of clients) {
+    if (full) { ws.ready = !ws.behind; } else if (!ws.ready) continue;
+    if (ws.behind) continue;
+    if (ws.waiting.length >= MAX_WAITING) { ws.behind = true; ws.ready = false; continue; }
+    ws.waiting.push([number, performance.now()]);
+    ws.send(message ??= pack(full ? FULL : CHANGE, body));
+    ws.sent++; ws.bytes += body.length;
+  }
+});
+function confirmed(ws, n) {
+  const i = ws.waiting.findIndex(([id]) => id === n);
+  if (i < 0) return;
+  ws.trip = ws.trip ? ws.trip * 0.8 + (performance.now() - ws.waiting[i][1]) * 0.2 : performance.now() - ws.waiting[i][1];
+  ws.waiting.splice(0, i + 1);
+  if (ws.behind && !ws.waiting.length) {
+    ws.behind = false;
+    if (Date.now() - cleanSince < 5000) patience = Math.min(patience * 2, 600_000); // The better setting did not last
+    cleanSince = Date.now();
+    restartVideo(+1);
+  }
+}
+setInterval(() => {
+  const load = Math.round(100 * loadavg()[0] / cpus().length);
+  for (const ws of clients) {
+    if (ws.sent) ws.send(JSON.stringify({ type: 'stats', ping: Math.round(ws.trip || 0), fps: Math.round(ws.sent / 2), kbps: Math.round(ws.bytes * 8 / 2000), load, level: desktop.video.level }));
+    ws.sent = ws.bytes = 0;
+  }
+  if (clients.size && desktop.video.level > 0 && ![...clients].some((ws) => ws.behind) && Date.now() - cleanSince > patience) { cleanSince = Date.now(); restartVideo(-1); }
+}, 2000).unref();
 await desktop.start();
 
 const ACTIONS = {
@@ -106,7 +137,7 @@ const ACTIONS = {
   }),
 };
 const ASIDE = new Set(['proxy', 'proxySwitch', 'proxyNew', 'proxyUse']); // Slow, and must not hold up the hands
-let hands = Promise.resolve();
+let hands = Promise.resolve(), queued = null; // The last scroll or move that has not been carried out yet
 
 const http = createServer((req, res) => {
   if (req.url !== '/health') return res.writeHead(404).end();
@@ -118,17 +149,26 @@ http.on('upgrade', (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws));
 });
 wss.on('connection', (ws) => {
-  ws.alive = true;
+  Object.assign(ws, { alive: true, waiting: [], behind: false, ready: false, sent: 0, bytes: 0, trip: 0 });
   ws.on('pong', () => { ws.alive = true; });
   ws.on('error', () => {});
   ws.on('close', () => { clients.delete(ws); if (ws.holding) hands = hands.then(() => desktop.release(ws.holding)).catch(() => {}); });
   ws.on('message', (data) => {
     let msg;
     try { msg = JSON.parse(data); } catch { return; }
+    if (msg?.type === 'ack') return confirmed(ws, msg.n);
+    if (msg?.type === 'picture') return Date.now() - startedAt > 500 ? restartVideo() : undefined; // The app's decoder needs a full one
     if (!msg || !Object.hasOwn(ACTIONS, msg.type)) return;
     if (msg.type === 'press' || (msg.type === 'move' && ws.holding)) ws.holding = msg;
     if (msg.type === 'release') ws.holding = null;
+    // Many small moves become one, so the hand never lags behind the finger.
+    if (queued && queued.type === msg.type && (msg.type === 'scroll' || msg.type === 'move')) {
+      if (msg.type === 'scroll') { queued.dx = (+queued.dx || 0) + (+msg.dx || 0); queued.dy = (+queued.dy || 0) + (+msg.dy || 0); } else Object.assign(queued, { x: msg.x, y: msg.y });
+      return;
+    }
+    if (!ASIDE.has(msg.type)) queued = msg;
     const act = async () => {
+      if (queued === msg) queued = null;
       try { await ACTIONS[msg.type](msg, ws); } catch (e) {
         if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: 'error', message: e.message.split('\n')[0].slice(0, 200) }));
       }
@@ -138,7 +178,7 @@ wss.on('connection', (ws) => {
   ws.send(JSON.stringify({ type: 'screen', ...desktop.size }));
   ws.send(JSON.stringify(proxyInfo));
   clients.add(ws);
-  if (desktop.lastFrame) show(ws, desktop.lastFrame);
+  restartVideo();
 });
 setInterval(() => {
   for (const ws of clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.ping(); }

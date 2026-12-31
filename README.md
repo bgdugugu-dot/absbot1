@@ -27,6 +27,11 @@ and token in Settings.
 - With an Evomi proxy (`rp.evomi.com:1000:user:password_country-FR`), a button gives a new address. Hold it for
   earlier ones or to turn the proxy off. Evomi can only give an address back while that connection is online.
 
+## Video
+
+The screen travels as H.264 video that fits itself to the connection: about 3 Mb/s while things move and nothing while
+the page is still. Settings, Connection shows the delay, pictures per second, data use and the VPS's load.
+
 ## Limits
 
 - No sound, and files stay on the VPS.

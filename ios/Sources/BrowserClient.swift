@@ -23,6 +23,17 @@ private struct ServerMessage: Decodable {
     var canRotate: Bool?
     var current: String?
     var ips: [ProxyAddress]?
+    var ping: Int?
+    var fps: Int?
+    var kbps: Int?
+    var load: Int?
+}
+
+struct ConnectionStats: Equatable {
+    let ping: Int
+    let fps: Int
+    let kbps: Int
+    let load: Int
 }
 
 @MainActor
@@ -31,7 +42,7 @@ final class BrowserClient {
     enum Status: Equatable { case needsSetup, connecting, connected, failed(String) }
 
     private(set) var status: Status = .needsSetup
-    private(set) var frame: UIImage?
+    private(set) var stats: ConnectionStats?
     /// The size of the remote screen, in the points that taps are sent in.
     private(set) var screen = CGSize(width: 500, height: 900)
     private(set) var proxy: String?
@@ -44,6 +55,8 @@ final class BrowserClient {
     var notice: String?
     var pageToOpen: URL?
 
+    @ObservationIgnored let video = VideoOutput()
+    @ObservationIgnored private var askedForPicture = Date.distantPast
     @ObservationIgnored private var socket: URLSessionWebSocketTask?
     @ObservationIgnored private var receiver: Task<Void, Never>?
     @ObservationIgnored private var wantedSize: CGSize?
@@ -74,7 +87,7 @@ final class BrowserClient {
                         let message = try await task.receive()
                         guard let self, !Task.isCancelled else { return }
                         delay = 1
-                        await self.handle(message)
+                        self.handle(message)
                     }
                 } catch {
                     task.cancel(with: .goingAway, reason: nil)
@@ -95,6 +108,8 @@ final class BrowserClient {
         receiver = nil
         socket?.cancel(with: .goingAway, reason: nil)
         socket = nil
+        stats = nil
+        video.reset()
     }
 
     func send(_ type: String, _ values: [String: Any] = [:]) {
@@ -128,20 +143,40 @@ final class BrowserClient {
         send("resize", ["width": Double(size.width), "height": Double(size.height)])
     }
 
-    private func handle(_ message: URLSessionWebSocketTask.Message) async {
+    private func handle(_ message: URLSessionWebSocketTask.Message) {
         if status != .connected {
             status = .connected
             sendSize()
         }
         switch message {
         case .data(let data):
-            // Decoding away from the main thread keeps scrolling smooth.
-            if let image = await UIImage(data: data)?.byPreparingForDisplay() { frame = image }
+            handleVideo(data)
         case .string(let text):
             guard let message = try? JSONDecoder().decode(ServerMessage.self, from: Data(text.utf8)) else { return }
             handle(message)
         @unknown default:
             break
+        }
+    }
+
+    /// One byte says what it is, four give its number, and the rest is the picture.
+    private func handleVideo(_ data: Data) {
+        guard data.count > 5 else { return }
+        let bytes = data.prefix(5).map { UInt32($0) }
+        let number = bytes[1] << 24 | bytes[2] << 16 | bytes[3] << 8 | bytes[4]
+        let body = data.dropFirst(5)
+        switch bytes[0] {
+        case 1:
+            video.configure(Data(body))
+        case 2, 3:
+            // Confirming each picture tells the server how fast this connection is.
+            send("ack", ["n": Int(number)])
+            if !video.show(Data(body), isFull: bytes[0] == 2), Date().timeIntervalSince(askedForPicture) > 1 {
+                askedForPicture = Date()
+                send("picture")
+            }
+        default:
+            notice = "This server is too old for the app. Run the setup script on the VPS again."
         }
     }
 
@@ -151,6 +186,8 @@ final class BrowserClient {
             if let width = message.width, let height = message.height, width > 0, height > 0 {
                 screen = CGSize(width: width, height: height)
             }
+        case "stats":
+            stats = ConnectionStats(ping: message.ping ?? 0, fps: message.fps ?? 0, kbps: message.kbps ?? 0, load: message.load ?? 0)
         case "pageAddress":
             pageToOpen = message.url.flatMap { URL(string: $0) }
         case "proxy":

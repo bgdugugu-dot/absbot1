@@ -11,11 +11,13 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: Cloud Browser
-        CFBundleShortVersionString: "2.0"
-        CFBundleVersion: "5"
+        CFBundleShortVersionString: "2.1"
+        CFBundleVersion: "6"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         ITSAppUsesNonExemptEncryption: false
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true # Only for the simulator test on localhost
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.cloudbrowser

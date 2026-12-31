@@ -16,6 +16,9 @@ enum Credentials {
 
     static var token: String {
         get {
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["CB_TEST_SERVER"] != nil { return "test" }
+            #endif
             var item: CFTypeRef?
             let read = query.merging([kSecReturnData as String: true]) { $1 }
             guard SecItemCopyMatching(read as CFDictionary, &item) == errSecSuccess,
@@ -35,6 +38,9 @@ enum Credentials {
 
     /// Accepts "host.ts.net" or "https://host.ts.net" and returns the wss address.
     static var socketURL: URL? {
+        #if DEBUG
+        if let test = ProcessInfo.processInfo.environment["CB_TEST_SERVER"] { return URL(string: test) }
+        #endif
         var text = server.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
         if !text.contains("://") { text = "https://" + text }

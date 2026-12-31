@@ -1,8 +1,8 @@
 {
   "name": "cloud-browser-server",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
-  "scripts": { "start": "node index.js", "test": "node test/gateway.js && node test/desktop.js" },
+  "scripts": { "start": "node index.js", "test": "node test/gateway.js && node test/desktop.js && node test/speed.js" },
   "dependencies": { "ws": "8.23.4" }
 }

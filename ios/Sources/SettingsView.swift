@@ -43,6 +43,14 @@ struct SettingsView: View {
                     Text("Use the address and token that the setup script printed on your VPS.")
                 }
                 if client.status == .connected { proxySection }
+                if let stats = client.stats {
+                    Section("Connection") {
+                        LabeledContent("Delay", value: "\(stats.ping) ms")
+                        LabeledContent("Pictures", value: "\(stats.fps) per second")
+                        LabeledContent("Data", value: "\((Double(stats.kbps) / 1000).formatted(.number.precision(.fractionLength(1)))) Mb/s")
+                        LabeledContent("VPS load", value: "\(stats.load)%")
+                    }
+                }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)

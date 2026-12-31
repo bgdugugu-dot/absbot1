@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import UIKit
 
@@ -9,17 +10,17 @@ struct ScreenView: UIViewRepresentable {
     func makeUIView(context: Context) -> RemoteScreen {
         let view = RemoteScreen()
         view.client = client
+        view.show(client.video.layer)
         return view
     }
 
     func updateUIView(_ view: RemoteScreen, context: Context) {
         view.client = client
-        view.picture.image = client.frame
         view.onTyping = { on in if typing != on { typing = on } }
         let wanted = typing
         guard wanted != view.isFirstResponder else { return }
         DispatchQueue.main.async {
-            if wanted { view.becomeFirstResponder() } else { view.resignFirstResponder() }
+            if wanted { _ = view.becomeFirstResponder() } else { _ = view.resignFirstResponder() }
         }
     }
 }
@@ -27,7 +28,7 @@ struct ScreenView: UIViewRepresentable {
 final class RemoteScreen: UIView, UIKeyInput, UIGestureRecognizerDelegate {
     weak var client: BrowserClient?
     var onTyping: ((Bool) -> Void)?
-    let picture = UIImageView()
+    private var picture: CALayer?
 
     private var lastPan = CGPoint.zero
     private var unsent = CGPoint.zero
@@ -41,9 +42,6 @@ final class RemoteScreen: UIView, UIKeyInput, UIGestureRecognizerDelegate {
         super.init(frame: frame)
         backgroundColor = .systemBackground
         clipsToBounds = true
-        picture.contentMode = .scaleAspectFit
-        picture.layer.minificationFilter = .trilinear
-        addSubview(picture)
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
         let pan = UIPanGestureRecognizer(target: self, action: #selector(panned))
@@ -57,9 +55,18 @@ final class RemoteScreen: UIView, UIKeyInput, UIGestureRecognizerDelegate {
 
     required init?(coder: NSCoder) { fatalError("Not used") }
 
+    func show(_ layer: CALayer) {
+        picture = layer
+        self.layer.addSublayer(layer)
+        setNeedsLayout()
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
-        picture.frame = bounds
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        picture?.frame = bounds
+        CATransaction.commit()
         client?.resize(to: bounds.size)
     }
 

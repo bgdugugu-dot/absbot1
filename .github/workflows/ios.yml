@@ -39,3 +39,39 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Cloud Browser ${{ github.run_number }}" --notes "Unsigned IPA. Sign it with your certificate." \
             || gh release view "cloud-browser-${{ github.run_number }}" --repo "$GITHUB_REPOSITORY"
+  simulator:
+    # Runs the app against a recorded screen and keeps what it showed.
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: Build for the simulator
+        working-directory: ios
+        run: |
+          xcodegen generate
+          xcodebuild -quiet -project CloudBrowser.xcodeproj -scheme CloudBrowser -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=x86_64 build
+      - name: Run
+        run: |
+          (cd server && npm ci)
+          node tools/replay.mjs tools/screen.rec > replay.log 2>&1 &
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
+          xcrun simctl bootstatus "$ID" -b
+          xcrun simctl install "$ID" ios/build/Build/Products/Debug-iphonesimulator/CloudBrowser.app
+          SIMCTL_CHILD_CB_TEST_SERVER=ws://localhost:8099/ xcrun simctl launch "$ID" com.example.cloudbrowser
+          sleep 25; xcrun simctl io "$ID" screenshot one.png
+          sleep 15; xcrun simctl io "$ID" screenshot two.png
+          cat replay.log
+          grep -q 'confirmed [1-9][0-9][0-9]' replay.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator
+          path: |
+            one.png
+            two.png
+            replay.log
+          if-no-files-found: ignore

@@ -6,13 +6,13 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { Video } from './video.js';
 
 const run = promisify(execFile);
 const SCALE = 2;
 const MIN_WIDTH = 500; // Chrome cannot be narrower than this
 const NOTCH = Number(process.env.SCROLL_STEP || 120); // How far Chrome moves for one step of a mouse wheel
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const START = Buffer.from([0xff, 0xd8]), END = Buffer.from([0xff, 0xd9]);
 
 const KEYS = {
   Enter: 'Return', Backspace: 'BackSpace', Tab: 'Tab', Escape: 'Escape',
@@ -22,7 +22,6 @@ const COMMANDS = { back: 'alt+Left', forward: 'alt+Right', reload: 'ctrl+r', new
 
 export class Desktop extends EventEmitter {
   size = { width: 500, height: 900 };
-  lastFrame = null;
   children = new Set();
   wheel = { x: 0, y: 0 };
 
@@ -31,9 +30,10 @@ export class Desktop extends EventEmitter {
     Object.assign(this, { display, profileDir, proxyPort, chrome, args });
     this.env = { ...process.env, DISPLAY: display };
     for (const secret of ['ACCESS_TOKEN', 'BROWSER_PROXY', 'ANTHROPIC_API_KEY']) delete this.env[secret];
+    this.video = new Video({ display, env: this.env });
   }
 
-  get healthy() { return !!this.chromeSince && Date.now() - this.chromeSince > 4000 && !!this.lastFrame; }
+  get healthy() { return !!this.chromeSince && Date.now() - this.chromeSince > 4000 && !!this.video.config; }
   get pixels() { return { width: this.size.width * SCALE, height: this.size.height * SCALE }; }
 
   #start(name, command, args, options = {}) {
@@ -63,7 +63,7 @@ export class Desktop extends EventEmitter {
     mkdirSync(this.profileDir, { recursive: true });
     for (const f of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) rmSync(join(this.profileDir, f), { force: true });
     this.#browser();
-    this.#record();
+    this.video.start(this.pixels);
   }
 
   #browser() {
@@ -86,29 +86,6 @@ export class Desktop extends EventEmitter {
     });
   }
 
-  // Only changed pictures are encoded, so a still page uses almost no data.
-  #record() {
-    if (this.closing) return;
-    const { width, height } = this.pixels;
-    const child = this.recorder = this.#start('recorder', 'ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin',
-      '-f', 'x11grab', '-draw_mouse', '0', '-framerate', process.env.FPS || '20', '-video_size', `${width}x${height}`, '-i', this.display,
-      '-vf', 'mpdecimate=hi=64:lo=64:frac=0', '-fps_mode', 'passthrough', '-c:v', 'mjpeg', '-threads', '1',
-      '-q:v', process.env.PICTURE_QUALITY || '6', '-f', 'image2pipe', '-flush_packets', '1', 'pipe:1'], { stdio: ['ignore', 'pipe', 'inherit'] });
-    let data = Buffer.alloc(0), from = 0;
-    child.stdout.on('data', (part) => {
-      data = data.length ? Buffer.concat([data, part]) : part;
-      for (let end; (end = data.indexOf(END, from)) >= 0; from = 0) {
-        const frame = data.subarray(0, end + 2);
-        data = data.subarray(end + 2);
-        if (this.recorder !== child || frame.indexOf(START) !== 0) continue;
-        this.lastFrame = Buffer.from(frame);
-        this.emit('frame', this.lastFrame);
-      }
-      from = Math.max(0, data.length - 1);
-    });
-    child.once('exit', () => { if (this.recorder === child) setTimeout(() => this.#record(), 300); });
-  }
-
   // The app's space in points. Narrow phones get a 500-point-wide screen, shown smaller.
   async resize(width, height) {
     const w = Math.min(1400, Math.max(200, Number(width) || 0)), h = Math.min(1800, Math.max(200, Number(height) || 0));
@@ -124,10 +101,7 @@ export class Desktop extends EventEmitter {
     await x('--addmode', output, mode).catch(() => {});
     await x('--output', output, '--mode', mode);
     this.size = next;
-    const old = this.recorder;
-    this.recorder = null;
-    old?.kill('SIGKILL');
-    this.#record();
+    this.video.start(this.pixels);
     this.emit('size', this.size);
   }
 
@@ -194,6 +168,7 @@ export class Desktop extends EventEmitter {
 
   async close() {
     this.closing = true;
+    this.video.stop();
     // Chrome saves its tabs and cookies when it is asked to stop.
     const chrome = this.chromeProcess;
     if (chrome && chrome.exitCode === null) {

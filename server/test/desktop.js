@@ -1,12 +1,13 @@
 // The whole path: app connection, screen, Chrome, touch, typing, scrolling, tabs and Evomi addresses.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
+import { Viewer } from './view.js';
 
 const seen = [];
 const site = await new Promise((r) => { const s = http.createServer((q, w) => {
@@ -36,18 +37,18 @@ const DATA_DIR = mkdtempSync(join(tmpdir(), 'cb-')), token = 'd'.repeat(32), por
 const env = { ...process.env, ACCESS_TOKEN: token, PORT: port, GATEWAY_PORT: 0, DATA_DIR, SCREEN: ':78', ALLOW_PRIVATE: '1', BROWSER_PROXY: '', IP_CHECK_URL: `${base}/ip`, NODE_OPTIONS: `--import=${new URL('./hosts.js', import.meta.url).href}` };
 const boot = async () => { const s = spawn(process.execPath, ['index.js'], { env, stdio: ['ignore', 'pipe', 'inherit'] }); await new Promise((r, j) => { s.stdout.once('data', r); s.once('exit', (c) => j(new Error(`server exited ${c}`))); }); return s; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-let srv = await boot(), ws, info, screen, error, address, frames = 0, last;
-const until = async (f, what, s = 15) => { for (let i = 0; i < s * 20; i++) { if (f()) return; await wait(50); } if (last) writeFileSync('/tmp/cb-fail.jpg', last); throw new Error(`Timed out: ${what} ${JSON.stringify({ info, screen, error, seen: seen.slice(-6) })}`); };
-const join_ = (headers = { authorization: `Bearer ${token}` }) => new Promise((r) => { const w = new WebSocket(`ws://127.0.0.1:${port}`, { headers }); w.on('error', () => r(null)); w.on('open', () => r(w)); w.on('message', (d, bin) => { if (bin) { last = d; frames++; return; } const m = JSON.parse(d); if (m.type === 'proxy') info = m; if (m.type === 'screen') screen = m; if (m.type === 'error') error = m.message; if (m.type === 'pageAddress') address = m.url; }); });
+let srv = await boot(), ws, info, screen, error, address, view;
+const until = async (f, what, s = 15) => { for (let i = 0; i < s * 20; i++) { if (f()) return; await wait(50); } try { view.picture('/tmp/cb-fail.jpg'); } catch { /* no picture */ } throw new Error(`Timed out: ${what} ${JSON.stringify({ info, screen, error, seen: seen.slice(-6) })}`); };
+const join_ = (headers = { authorization: `Bearer ${token}` }) => new Promise((r) => { const w = new WebSocket(`ws://127.0.0.1:${port}`, { headers }); view = new Viewer((m) => w.readyState === 1 && w.send(JSON.stringify(m))); w.on('error', () => r(null)); w.on('open', () => r(w)); w.on('message', (d, bin) => { if (bin) { view.take(d); return; } const m = JSON.parse(d); if (m.type === 'proxy') info = m; if (m.type === 'screen') screen = m; if (m.type === 'error') error = m.message; if (m.type === 'pageAddress') address = m.url; }); });
 const send = (type, v) => ws.send(JSON.stringify({ type, ...v }));
 const visit = async (path) => { send('command', { name: 'address' }); send('text', { text: base + path }); send('key', { key: 'Enter' }); await until(() => seen.some((x) => x.startsWith(`open ${path} `)), `open ${path}`); await wait(400); };
-const jpegSize = (b) => { for (let i = 2; i < b.length;) { const n = b.readUInt16BE(i + 2); if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xc2) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)]; i += n + 2; } };
+const showing = () => view.picture('/tmp/cb-view.jpg');
 try {
   assert.equal(await join_({}), null); assert.equal(await join_({ authorization: `Bearer ${token}`, origin: 'https://evil.example' }), null);
-  ws = await join_(); send('resize', { width: 393, height: 640 }); await until(() => screen?.width === 500 && screen.height === 814 && last, 'screen');
+  ws = await join_(); send('resize', { width: 393, height: 640 }); await until(() => screen?.width === 500 && screen.height === 814 && view.pictures, 'screen');
   await wait(4000);
   await visit('/a'); const o = seen.find((x) => x.startsWith('open /a')).split(' '); const inner = +o[3], top = 814 - inner;
-  assert.equal(o[2], '500'); assert.equal(o[5], 'false'); await until(() => jpegSize(last)?.join() === '1000,1628', 'sharp picture');
+  assert.equal(o[2], '500'); assert.equal(o[5], 'false'); assert.equal(showing(), '1000,1628');
   console.log(`ok  sign-in enforced, sharp picture, Chrome bars take ${top} of 814 points`);
   send('tap', { x: 100, y: top + 120 }); await until(() => seen.includes('click true'), 'tap');
   send('tap', { x: 100, y: top + 45 }); for (const x of 'Zo') send('text', { text: x }); send('text', { text: 'é' }); send('text', { text: '!' }); send('key', { key: 'Backspace' }); send('key', { key: 'Enter' });
@@ -57,11 +58,11 @@ try {
   console.log('ok  tap, accents, emoji, paste, delete and drag');
   for (let i = 0; i < 20; i++) send('scroll', { x: 250, y: 500, dx: 0, dy: 20 }); await until(() => seen.some((x) => x.startsWith('y:')), 'scroll'); await wait(700);
   const y = +seen.filter((x) => x.startsWith('y:')).at(-1).slice(2); console.log(`    a 400-point drag moved the page ${y}`); assert(y >= 280 && y <= 480, `scroll ${y}`);
-  await wait(700); const still = frames; await wait(1500); assert(frames - still <= 1, `idle frames ${frames - still}`);
+  await wait(700); const still = view.bytes; await wait(2000); assert(view.bytes - still < 40_000, `idle bytes ${view.bytes - still}`);
   send('pageAddress'); await until(() => address === `${base}/a`, 'page address');
   send('command', { name: 'newTab' }); await wait(500); await visit('/b'); send('command', { name: 'closeTab' }); await wait(500); send('command', { name: 'reload' }); const n = seen.length; await until(() => seen.slice(n).some((x) => x.startsWith('open /a')), 'back on first tab');
   console.log('ok  scroll distance, no data while still, address, tabs, reload');
-  send('resize', { width: 844, height: 300 }); await until(() => screen.width === 844 && jpegSize(last)?.[0] === 1688, 'landscape'); send('resize', { width: 393, height: 640 }); await until(() => screen.width === 500 && jpegSize(last)?.[0] === 1000, 'portrait');
+  send('resize', { width: 844, height: 300 }); await until(() => screen.width === 844, 'landscape'); await wait(1200); assert.match(showing(), /^1688,/); send('resize', { width: 393, height: 640 }); await until(() => screen.width === 500, 'portrait'); await wait(1200); assert.match(showing(), /^1000,/); assert.equal(view.bad, 0);
   console.log('ok  rotation');
 
   error = null; send('proxyNew'); await until(() => /Evomi proxy/.test(info.message), 'needs a proxy');
