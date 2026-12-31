@@ -6,6 +6,8 @@ import UIKit
 struct ScreenView: UIViewRepresentable {
     @EnvironmentObject private var client: BrowserClient
     @Binding var typing: Bool
+    /// A finger holds the mouse button down instead of turning the wheel: for emulators, maps and games.
+    let touchMode: Bool
 
     func makeUIView(context: Context) -> RemoteScreen {
         let view = RemoteScreen()
@@ -16,6 +18,7 @@ struct ScreenView: UIViewRepresentable {
 
     func updateUIView(_ view: RemoteScreen, context: Context) {
         view.typing = typing
+        view.touchMode = touchMode
         view.client = client
         view.onTyping = { on in if typing != on { typing = on } }
         let wanted = typing
@@ -44,6 +47,8 @@ final class RemoteScreen: UIView, UIKeyInput, UIGestureRecognizerDelegate {
     private var glide: Task<Void, Never>?
     private var holdStart = CGPoint.zero
     private var dragging = false
+    var touchMode = false
+    private var touching = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -127,6 +132,21 @@ final class RemoteScreen: UIView, UIKeyInput, UIGestureRecognizerDelegate {
 
     @objc private func panned(_ gesture: UIPanGestureRecognizer) {
         let now = gesture.translation(in: self)
+        if touching || (touchMode && gesture.state == .began) {
+            let place = gesture.location(in: self)
+            switch gesture.state {
+            case .began:
+                touching = true
+                client?.send("press", at: remote(CGPoint(x: place.x - now.x, y: place.y - now.y)))
+                client?.send("move", at: remote(place))
+            case .changed:
+                client?.send("move", at: remote(place))
+            default:
+                touching = false
+                client?.send("release", at: remote(place))
+            }
+            return
+        }
         switch gesture.state {
         case .began:
             panStart = remote(gesture.location(in: self))
@@ -192,6 +212,11 @@ final class RemoteScreen: UIView, UIKeyInput, UIGestureRecognizerDelegate {
             holdStart = point
             dragging = false
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            if touchMode {
+                // A long press for the page itself
+                dragging = true
+                client?.send("press", at: remote(point))
+            }
         case .changed:
             if !dragging, hypot(point.x - holdStart.x, point.y - holdStart.y) > 6 {
                 dragging = true

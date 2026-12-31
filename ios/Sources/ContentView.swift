@@ -6,10 +6,11 @@ struct ContentView: View {
     @Environment(\.openURL) private var openURL
     @State private var showSettings = false
     @State private var typing = false
+    @AppStorage("touchMode") private var touchMode = false
 
     var body: some View {
         VStack(spacing: 0) {
-            ScreenView(typing: $typing)
+            ScreenView(typing: $typing, touchMode: touchMode)
                 .overlay { statusView }
                 .overlay { busyView }
                 .overlay(alignment: .bottom) { noticeView }
@@ -115,6 +116,11 @@ struct ContentView: View {
                 Button("Keyboard", icon: typing ? "keyboard.chevron.compact.down" : "keyboard") { typing.toggle() }
                 Spacer()
             }
+            Button(touchMode ? "Scroll With Finger" : "Drag With Finger", icon: touchMode ? "hand.draw.fill" : "hand.draw") {
+                touchMode.toggle()
+                client.notice = touchMode ? "Touch mode: your finger drags, for emulators and maps" : "Normal mode: your finger scrolls"
+            }
+            Spacer()
             if client.canRotate {
                 // Tap for a new address, hold to go back to an earlier one or turn the proxy off.
                 Menu {
@@ -137,7 +143,7 @@ struct ContentView: View {
         }
         .labelStyle(.iconOnly)
         .font(.title3)
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 14)
         .padding(.vertical, 12)
     }
 }
