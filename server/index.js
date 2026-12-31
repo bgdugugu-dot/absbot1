@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { cpus, loadavg } from 'node:os';
 import { WebSocketServer } from 'ws';
@@ -16,6 +17,7 @@ const hash = (s) => createHash('sha256').update(s).digest();
 // The app sends the token and no Origin. A web page always sends one, so pages cannot connect.
 const allowed = (req) => !req.headers.origin && timingSafeEqual(hash(req.headers.authorization || ''), hash(`Bearer ${TOKEN}`));
 
+const { version: VERSION } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url)));
 const DATA = process.env.DATA_DIR || './data';
 const PROXY_FILE = `${DATA}/profile-proxy.json`;
 
@@ -157,6 +159,9 @@ const ASIDE = new Set(['proxy', 'proxySwitch', 'proxyNew', 'proxyUse']); // Slow
 let hands = Promise.resolve(), queued = null; // The last scroll or move that has not been carried out yet
 
 const http = createServer((req, res) => {
+  if (req.url === '/version') return res.end(VERSION);
+  // For the updater on this machine only: Caddy marks everything that comes from outside.
+  if (req.url === '/idle' && !req.headers['x-forwarded-for']) return res.writeHead(clients.size ? 503 : 200).end();
   if (req.url !== '/health') return res.writeHead(404).end();
   res.writeHead(desktop.healthy ? 200 : 503).end(desktop.healthy ? 'ok' : 'starting');
 });
