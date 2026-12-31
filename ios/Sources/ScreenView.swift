@@ -37,8 +37,9 @@ final class RemoteScreen: UIView, UIKeyInput, UIGestureRecognizerDelegate {
     private var shift = CGFloat.zero
 
     private var lastPan = CGPoint.zero
-    private var unsent = CGPoint.zero
-    private var lastSent = 0.0
+    private var travel = CGPoint.zero
+    private var steps = 0
+    private var sideways: Bool?
     private var panStart = CGPoint.zero
     private var glide: Task<Void, Never>?
     private var holdStart = CGPoint.zero
@@ -130,7 +131,9 @@ final class RemoteScreen: UIView, UIKeyInput, UIGestureRecognizerDelegate {
         case .began:
             panStart = remote(gesture.location(in: self))
             lastPan = .zero
-            unsent = .zero
+            travel = .zero
+            steps = 0
+            sideways = nil
             fallthrough
         case .changed:
             add(CGPoint(x: lastPan.x - now.x, y: lastPan.y - now.y))
@@ -142,14 +145,28 @@ final class RemoteScreen: UIView, UIKeyInput, UIGestureRecognizerDelegate {
         }
     }
 
+    /// Chrome only moves in whole wheel steps. The first one goes out after a short way, so that a small or slow
+    /// swipe moves the page too. A swipe keeps to the direction it started in.
     private func add(_ move: CGPoint) {
-        unsent.x += move.x / scale
-        unsent.y += move.y / scale
-        let now = CACurrentMediaTime()
-        guard now - lastSent > 0.03, unsent != .zero else { return }
-        client?.send("scroll", at: panStart, ["dx": Double(unsent.x), "dy": Double(unsent.y)])
-        unsent = .zero
-        lastSent = now
+        let step: CGFloat = 120
+        let part = CGPoint(x: move.x / scale, y: move.y / scale)
+        if let sideways {
+            let now = sideways ? part.x : part.y, before = sideways ? travel.x : travel.y
+            if now * before < 0 {
+                travel = .zero
+                steps = 0
+            }
+        }
+        travel.x += part.x
+        travel.y += part.y
+        let across = sideways ?? (abs(travel.x) > 1.5 * abs(travel.y))
+        let way = across ? travel.x : travel.y
+        let count = Int(((abs(way) - step / 5) / step).rounded(.up)) - steps
+        guard count > 0 else { return }
+        sideways = across
+        steps += count
+        let send = Double(way < 0 ? -step : step) * Double(count)
+        client?.send("scroll", at: panStart, ["dx": across ? send : 0, "dy": across ? 0 : send])
     }
 
     /// Lets the page run on after a flick, as iOS does.
