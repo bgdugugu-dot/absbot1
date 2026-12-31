@@ -23,7 +23,7 @@ const COMMANDS = { back: 'alt+Left', forward: 'alt+Right', reload: 'ctrl+r', new
 export class Desktop extends EventEmitter {
   size = { width: 500, height: 900 };
   children = new Set();
-  wheel = { x: 0, y: 0 };
+  wheel = { x: 0, y: 0, steps: 0, axis: null, at: 0 };
 
   constructor({ display = ':50', profileDir, proxyPort, chrome = 'google-chrome-stable', args = [] }) {
     super();
@@ -125,19 +125,20 @@ export class Desktop extends EventEmitter {
   move(m) { return this.#tool(...this.#at(m)); }
   release(m) { return this.#tool(...this.#at(m), 'mouseup', 1); }
 
-  async scroll(m) {
-    const steps = [];
-    for (const [axis, less, more] of [['y', 4, 5], ['x', 6, 7]]) {
-      const d = Number(m[`d${axis}`]) || 0;
-      if (Math.sign(d) !== Math.sign(this.wheel[axis])) this.wheel[axis] = 0;
-      this.wheel[axis] += d;
-      const count = Math.min(30, Math.trunc(Math.abs(this.wheel[axis]) / NOTCH));
-      if (!count) continue;
-      const sign = Math.sign(this.wheel[axis]);
-      this.wheel[axis] -= sign * count * NOTCH;
-      steps.push('click', '--repeat', count, '--delay', 0, sign < 0 ? less : more);
-    }
-    if (steps.length) await this.#tool(...this.#at(m), ...steps);
+  // Chrome only moves in whole wheel steps. The first one comes after a short way, so that a small or slow swipe
+  // moves the page too. A swipe keeps to the direction it started in.
+  scroll(m) {
+    const w = this.wheel, now = Date.now(), d = { x: Number(m.dx) || 0, y: Number(m.dy) || 0 };
+    if (now - w.at > 300) Object.assign(w, { x: 0, y: 0, steps: 0, axis: null });
+    w.at = now;
+    if (w.axis && d[w.axis] && w[w.axis] && Math.sign(d[w.axis]) !== Math.sign(w[w.axis])) Object.assign(w, { x: 0, y: 0, steps: 0 });
+    w.x += d.x; w.y += d.y;
+    const axis = w.axis || (Math.abs(w.x) > 1.5 * Math.abs(w.y) ? 'x' : 'y');
+    const total = Math.min(30, Math.ceil((Math.abs(w[axis]) - NOTCH / 5) / NOTCH) - w.steps);
+    if (total < 1) return;
+    w.axis = axis; w.steps += total;
+    const [less, more] = axis === 'y' ? [4, 5] : [6, 7];
+    this.#tool(...this.#at(m), 'click', '--repeat', total, '--delay', 0, w[axis] < 0 ? less : more);
   }
 
   async text(value) {
