@@ -73,49 +73,66 @@ const desktop = new Desktop({
 desktop.on('gone', () => process.exit(1)); // Docker restarts it
 desktop.on('size', (size) => broadcast({ type: 'screen', ...size }));
 
-// --- Video: the app confirms every picture. One that falls behind gets nothing more until it has caught up,
-// then a fresh full picture at a lighter setting. That keeps the delay short on any connection.
-const CONFIG = 1, FULL = 2, CHANGE = 3, MAX_WAITING = 12;
-let number = 0, cleanSince = Date.now(), patience = 20_000, startedAt = 0;
+// --- Video: the app confirms every picture. When confirmations come late the recorder waits for them, so the
+// delay stays short and the picture never stops for long. The connection opened last sets the pace.
+const CONFIG = 1, FULL = 2, CHANGE = 3, MAX_WAITING = 60, PERIOD = 4000;
+let number = 0, viewer = null, startedAt = 0, heldAt = 0, heldFor = 0, changedAt = 0, patience = 20_000;
 const pack = (kind, body) => { const head = Buffer.alloc(5); head[0] = kind; head.writeUInt32BE(number, 1); return Buffer.concat([head, body]); };
 function restartVideo(change = 0) {
-  const level = Math.min(LEVELS.length - 1, Math.max(0, desktop.video.level + change));
-  desktop.video.level = level;
+  desktop.video.level = Math.min(LEVELS.length - 1, Math.max(0, desktop.video.level + change));
   startedAt = Date.now();
+  release();
   desktop.video.start(desktop.pixels);
+}
+function release() { if (heldAt) { heldFor += Date.now() - heldAt; heldAt = 0; } desktop.video.hold(false); }
+function pace() {
+  const oldest = viewer?.waiting[0];
+  // Up to 200 ms more than this connection needs at best.
+  const late = !!oldest && viewer.waiting.length > 1 && performance.now() - oldest[1] > Math.min(viewer.best, 1000) + 200;
+  if (!late) release(); else if (!heldAt) { heldAt = Date.now(); desktop.video.hold(true); }
 }
 desktop.video.on('config', (body) => { for (const ws of clients) ws.send(pack(CONFIG, body)); });
 desktop.video.on('picture', (body, full) => {
   number = (number + 1) >>> 0;
   let message;
   for (const ws of clients) {
-    if (full) { ws.ready = !ws.behind; } else if (!ws.ready) continue;
-    if (ws.behind) continue;
-    if (ws.waiting.length >= MAX_WAITING) { ws.behind = true; ws.ready = false; continue; }
+    if (full) ws.ready = true; else if (!ws.ready) continue;
+    if (ws !== viewer && ws.waiting.length >= MAX_WAITING) { ws.ready = false; continue; }
     ws.waiting.push([number, performance.now()]);
     ws.send(message ??= pack(full ? FULL : CHANGE, body));
     ws.sent++; ws.bytes += body.length;
   }
+  pace();
 });
 function confirmed(ws, n) {
   const i = ws.waiting.findIndex(([id]) => id === n);
   if (i < 0) return;
-  ws.trip = ws.trip ? ws.trip * 0.8 + (performance.now() - ws.waiting[i][1]) * 0.2 : performance.now() - ws.waiting[i][1];
+  const trip = performance.now() - ws.waiting[i][1];
+  ws.trip = ws.trip ? ws.trip * 0.8 + trip * 0.2 : trip;
+  ws.best = Math.min(ws.best * 1.002, trip); // Rises slowly, in case the phone moves to a slower network
   ws.waiting.splice(0, i + 1);
-  if (ws.behind && !ws.waiting.length) {
-    ws.behind = false;
-    if (Date.now() - cleanSince < 5000) patience = Math.min(patience * 2, 600_000); // The better setting did not last
-    cleanSince = Date.now();
-    restartVideo(+1);
-  }
+  if (ws === viewer) pace();
 }
+// A lighter picture when the recorder had to wait for much of the time, and a better one after a calm while.
+setInterval(() => {
+  const now = Date.now();
+  if (heldAt) { heldFor += now - heldAt; heldAt = now; }
+  const share = heldFor / PERIOD;
+  heldFor = 0;
+  if (!viewer || now - startedAt < PERIOD) return;
+  if (share > 0.4 && desktop.video.level < LEVELS.length - 1) {
+    if (now - changedAt < 30_000) patience = Math.min(patience * 2, 600_000); // The better setting did not last
+    changedAt = now; restartVideo(+1);
+  } else if (share > 0.05) changedAt = Math.max(changedAt, now - patience / 2);
+  else if (desktop.video.level > 1 && now - changedAt > patience) { changedAt = now; restartVideo(-1); }
+}, PERIOD).unref();
+// Goes out even when the page is still: it is also how the app knows that the connection is alive.
 setInterval(() => {
   const load = Math.round(100 * loadavg()[0] / cpus().length);
   for (const ws of clients) {
-    if (ws.sent) ws.send(JSON.stringify({ type: 'stats', ping: Math.round(ws.trip || 0), fps: Math.round(ws.sent / 2), kbps: Math.round(ws.bytes * 8 / 2000), load, level: desktop.video.level }));
+    ws.send(JSON.stringify({ type: 'stats', ping: Math.round(ws.trip || 0), fps: Math.round(ws.sent / 2), kbps: Math.round(ws.bytes * 8 / 2000), load, level: desktop.video.level }));
     ws.sent = ws.bytes = 0;
   }
-  if (clients.size && desktop.video.level > 0 && ![...clients].some((ws) => ws.behind) && Date.now() - cleanSince > patience) { cleanSince = Date.now(); restartVideo(-1); }
 }, 2000).unref();
 await desktop.start();
 
@@ -149,10 +166,10 @@ http.on('upgrade', (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws));
 });
 wss.on('connection', (ws) => {
-  Object.assign(ws, { alive: true, waiting: [], behind: false, ready: false, sent: 0, bytes: 0, trip: 0 });
+  Object.assign(ws, { alive: true, waiting: [], ready: false, sent: 0, bytes: 0, trip: 0, best: 1000 });
   ws.on('pong', () => { ws.alive = true; });
   ws.on('error', () => {});
-  ws.on('close', () => { clients.delete(ws); if (ws.holding) hands = hands.then(() => desktop.release(ws.holding)).catch(() => {}); });
+  ws.on('close', () => { clients.delete(ws); if (ws === viewer) { viewer = [...clients].at(-1) || null; if (viewer) restartVideo(); else pace(); } if (ws.holding) hands = hands.then(() => desktop.release(ws.holding)).catch(() => {}); });
   ws.on('message', (data) => {
     let msg;
     try { msg = JSON.parse(data); } catch { return; }
@@ -175,9 +192,10 @@ wss.on('connection', (ws) => {
     };
     if (ASIDE.has(msg.type)) act(); else hands = hands.then(act);
   });
-  ws.send(JSON.stringify({ type: 'screen', ...desktop.size }));
+  ws.send(JSON.stringify({ type: 'screen', beat: true, ...desktop.size }));
   ws.send(JSON.stringify(proxyInfo));
   clients.add(ws);
+  viewer = ws;
   restartVideo();
 });
 setInterval(() => {

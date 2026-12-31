@@ -15,8 +15,8 @@ const srv = spawn(process.execPath, ['index.js'], { env: { ...process.env, ACCES
 await new Promise((r) => srv.stdout.once('data', r));
 // A line with a speed limit and a delay, with the deep buffers that real networks have.
 const line = (kbps, delay) => new Promise((r) => { const s = net.createServer((c) => {
-  const o = net.connect(port, '127.0.0.1'); let free = 0;
-  o.on('data', (d) => { const now = Date.now(); free = Math.max(free, now) + d.length * 8 / kbps; setTimeout(() => c.write(d), free - now + delay / 2); });
+  const o = net.connect(port, '127.0.0.1'); let free = 0; const due = [];
+  o.on('data', (d) => { const now = Date.now(); free = Math.max(free, now) + d.length * 8 / kbps; due.push(d); setTimeout(() => c.write(due.shift()), free - now + delay / 2); });
   c.on('data', (d) => setTimeout(() => o.write(d), delay / 2)); c.on('error', () => {}); o.on('error', () => {}); c.on('close', () => o.destroy());
 }).listen(0, '127.0.0.1', () => r(s.address().port)); });
 const join_ = async (p) => { const ws = new WebSocket(`ws://127.0.0.1:${p}`, { headers: { authorization: `Bearer ${token}` } }); const send = (m) => ws.readyState === 1 && ws.send(JSON.stringify(m)); const v = new Viewer(send, { keep: false }); let stats; ws.on('message', (d, b) => { if (b) v.take(d); else { const m = JSON.parse(d); if (m.type === 'stats') stats = m; } }); await new Promise((r) => ws.on('open', r)); return { ws, send, v, stats: () => stats }; };

@@ -17,6 +17,7 @@ export class Video extends EventEmitter {
   start({ width, height }) {
     this.size = { width, height };
     this.stop();
+    this.held = false;
     const { fps, kbps } = LEVELS[this.level];
     const child = this.child = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin',
       '-fflags', 'nobuffer', '-probesize', '32', '-analyzeduration', '0',
@@ -47,6 +48,14 @@ export class Video extends EventEmitter {
     if (this.kind !== 9 || (data[0] & 15) !== 7) return;
     const body = Buffer.from(data.subarray(5, data.length - 4));
     if (data[1] === 0) { this.config = body; this.emit('config', body); } else if (data[1] === 1 && body.length) this.emit('picture', body, data[0] >> 4 === 1);
+  }
+
+  // While it is held, the recorder waits and skips what happens on the screen. The next picture is a current one,
+  // so a slow connection gets fewer pictures and never old ones, without a new start.
+  hold(on) {
+    if (this.held === on) return;
+    this.held = on;
+    if (on) this.child?.stdout.pause(); else this.child?.stdout.resume();
   }
 
   stop() {

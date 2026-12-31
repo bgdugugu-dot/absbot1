@@ -11,6 +11,8 @@ services:
     volumes:
       - profile:/data
     shm_size: 1gb
+    mem_limit: ${BROWSER_MEMORY:-3g} # A heavy page can then never freeze the whole VPS
+    memswap_limit: ${BROWSER_MEMORY_AND_SWAP:-5g}
     stop_grace_period: 15s
     security_opt:
       - seccomp=./seccomp_profile.json # Lets Chrome use its own sandbox

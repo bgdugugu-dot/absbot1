@@ -44,7 +44,16 @@ export class Desktop extends EventEmitter {
     return child;
   }
 
-  async #tool(...args) { return (await run('xdotool', args.map(String), { env: this.env, timeout: 8000 })).stdout; }
+  // One xdotool stays open for all input: starting a program for every tap is slow on a busy machine.
+  #tool(...args) {
+    if (this.closing) return;
+    if (!this.hand) {
+      const hand = this.hand = this.#start('input', 'xdotool', ['-'], { stdio: ['pipe', 'ignore', 'ignore'] });
+      const lost = () => { if (this.hand === hand) this.hand = null; };
+      hand.once('exit', lost); hand.once('error', lost); hand.stdin.on('error', lost);
+    }
+    this.hand.stdin.write(`${args.join(' ')}\n`);
+  }
 
   async start() {
     const n = this.display.slice(1);
@@ -58,6 +67,7 @@ export class Desktop extends EventEmitter {
       try { await run('xrandr', ['--current'], { env: this.env }); break; } catch (e) { if (i > 50) throw new Error('The virtual screen did not start'); await wait(100); }
     }
     await run('xset', ['s', 'off'], { env: this.env }).catch(() => {});
+    await run('xsetroot', ['-solid', 'white'], { env: this.env }).catch(() => {}); // Never black behind Chrome
     const keep = () => { if (this.closing) return; this.#start('windows', 'openbox', ['--config-file', new URL('./openbox.xml', import.meta.url).pathname]).once('exit', () => setTimeout(keep, 500)); };
     keep();
     mkdirSync(this.profileDir, { recursive: true });
@@ -69,7 +79,7 @@ export class Desktop extends EventEmitter {
   #browser() {
     if (this.closing) return;
     const began = Date.now();
-    const chrome = this.chromeProcess = this.#start('chrome', this.chrome, [
+    const chrome = this.chromeProcess = this.#start('chrome', 'nice', ['-n', '5', this.chrome, // Taps and video go first
       `--user-data-dir=${this.profileDir}`, `--force-device-scale-factor=${SCALE}`, '--start-maximized',
       `--proxy-server=http://127.0.0.1:${this.proxyPort}`, '--proxy-bypass-list=<-loopback>',
       '--no-first-run', '--no-default-browser-check', '--password-store=basic', '--restore-last-session', '--hide-crash-restore-bubble',
@@ -134,9 +144,10 @@ export class Desktop extends EventEmitter {
     const text = String(value).slice(0, 10_000);
     if (!text) return;
     // Plain keys are typed. Everything else goes through the clipboard, which keeps every character right.
-    if (text.length <= 20 && /^[\x20-\x7e]+$/.test(text)) return this.#tool('type', '--delay', 0, '--', text);
+    if (text.length <= 20 && /^[\x20-\x7e]+$/.test(text)) return this.#tool('key', '--delay', 0, ...Array.from(text, (c) => `U${c.charCodeAt(0).toString(16).padStart(4, '0')}`));
     await this.#copy(text);
-    await this.#tool('key', 'ctrl+v');
+    this.#tool('key', 'ctrl+v');
+    await wait(60); // Chrome fetches the clipboard by itself; the next key must not overtake it
   }
 
   #copy(text) {
@@ -153,7 +164,7 @@ export class Desktop extends EventEmitter {
   }
 
   async key(name) { if (Object.hasOwn(KEYS, name)) await this.#tool('key', KEYS[name]); }
-  async command(name) { if (Object.hasOwn(COMMANDS, name)) await this.#tool('key', COMMANDS[name]); }
+  async command(name) { if (Object.hasOwn(COMMANDS, name)) { this.#tool('key', COMMANDS[name]); await wait(30); } }
 
   // Copies the address the way a person would: address bar, copy, back to the page.
   async pageAddress() {
