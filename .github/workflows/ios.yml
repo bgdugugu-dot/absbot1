@@ -10,12 +10,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel]
+        os: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: brew install xcodegen
+      - name: Get XcodeGen
+        run: |
+          curl -fsSLo /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
+          echo "a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73  /tmp/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q /tmp/xcodegen.zip -d /tmp && echo /tmp/xcodegen/bin >> "$GITHUB_PATH"
       - name: Build without signing
         working-directory: ios
         run: |
@@ -41,19 +45,23 @@ jobs:
             || gh release view "cloud-browser-${{ github.run_number }}" --repo "$GITHUB_REPOSITORY"
   simulator:
     # Runs the app against a recorded screen and keeps what it showed.
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 40
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
-      - run: brew install xcodegen
+      - name: Get XcodeGen
+        run: |
+          curl -fsSLo /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
+          echo "a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73  /tmp/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q /tmp/xcodegen.zip -d /tmp && echo /tmp/xcodegen/bin >> "$GITHUB_PATH"
       - name: Build for the simulator
         working-directory: ios
         run: |
           xcodegen generate
           xcodebuild -quiet -project CloudBrowser.xcodeproj -scheme CloudBrowser -configuration Debug \
-            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=x86_64 build
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 build
       - name: Run
         run: |
           (cd server && npm ci)
