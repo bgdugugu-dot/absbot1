@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 struct ContentView: View {
-    @Environment(BrowserClient.self) private var client
+    @EnvironmentObject private var client: BrowserClient
     @Environment(\.openURL) private var openURL
     @State private var showSettings = false
     @State private var typing = false
@@ -18,7 +18,7 @@ struct ContentView: View {
             toolbar
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
-        .onChange(of: client.pageToOpen) { _, url in
+        .onChange(of: client.pageToOpen) { url in
             guard let url else { return }
             client.pageToOpen = nil
             openURL(url)
@@ -39,7 +39,7 @@ struct ContentView: View {
                 .padding()
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         case .needsSetup:
-            ContentUnavailableView {
+            EmptyState {
                 Label("Connect your VPS", systemImage: "server.rack")
             } description: {
                 Text("Enter the server address and access token.")
@@ -48,7 +48,7 @@ struct ContentView: View {
             }
             .background(Color(.systemBackground))
         case .failed(let reason):
-            ContentUnavailableView {
+            EmptyState {
                 Label("Not Connected", systemImage: "wifi.exclamationmark")
             } description: {
                 Text(reason + "\nCheck the address and that the VPS is running.")
@@ -105,18 +105,20 @@ struct ContentView: View {
 
     private var toolbar: some View {
         HStack {
-            Button("Back", systemImage: "chevron.left") { client.command("back") }
-            Spacer()
-            Button("Forward", systemImage: "chevron.right") { client.command("forward") }
-            Spacer()
-            Button("Reload", systemImage: "arrow.clockwise") { client.command("reload") }
-            Spacer()
-            Button("Keyboard", systemImage: typing ? "keyboard.chevron.compact.down" : "keyboard") { typing.toggle() }
-            Spacer()
+            Group {
+                Button("Back", icon: "chevron.left") { client.command("back") }
+                Spacer()
+                Button("Forward", icon: "chevron.right") { client.command("forward") }
+                Spacer()
+                Button("Reload", icon: "arrow.clockwise") { client.command("reload") }
+                Spacer()
+                Button("Keyboard", icon: typing ? "keyboard.chevron.compact.down" : "keyboard") { typing.toggle() }
+                Spacer()
+            }
             if client.canRotate {
                 // Tap for a new address, hold to go back to an earlier one or turn the proxy off.
                 Menu {
-                    Button(client.proxyOn ? "Turn Off Proxy" : "Turn On Proxy", systemImage: "power") {
+                    Button(client.proxyOn ? "Turn Off Proxy" : "Turn On Proxy", icon: "power") {
                         client.send("proxySwitch", ["on": !client.proxyOn])
                     }
                     Section("Previous IPs") { AddressPicker() }
@@ -129,9 +131,9 @@ struct ContentView: View {
                 .disabled(client.proxyBusy)
                 Spacer()
             }
-            Button("Open in Safari", systemImage: "safari") { client.send("pageAddress") }
+            Button("Open in Safari", icon: "safari") { client.send("pageAddress") }
             Spacer()
-            Button("Settings", systemImage: "gearshape") { typing = false; showSettings = true }
+            Button("Settings", icon: "gearshape") { typing = false; showSettings = true }
         }
         .labelStyle(.iconOnly)
         .font(.title3)

@@ -1,4 +1,3 @@
-import Observation
 import SwiftUI
 import UIKit
 
@@ -38,32 +37,31 @@ struct ConnectionStats: Equatable {
 }
 
 @MainActor
-@Observable
-final class BrowserClient {
+final class BrowserClient: ObservableObject {
     enum Status: Equatable { case needsSetup, connecting, connected, failed(String) }
 
-    private(set) var status: Status = .needsSetup
-    private(set) var stats: ConnectionStats?
+    @Published private(set) var status: Status = .needsSetup
+    @Published private(set) var stats: ConnectionStats?
     /// The size of the remote screen, in the points that taps are sent in.
-    private(set) var screen = CGSize(width: 500, height: 900)
-    private(set) var proxy: String?
-    private(set) var proxyBusy = false
-    private(set) var proxyOn = false
-    private(set) var canRotate = false
-    private(set) var addresses: [ProxyAddress] = []
-    private(set) var currentAddress: String?
-    private(set) var proxyResult: String?
-    var notice: String?
-    var pageToOpen: URL?
+    @Published private(set) var screen = CGSize(width: 500, height: 900)
+    @Published private(set) var proxy: String?
+    @Published private(set) var proxyBusy = false
+    @Published private(set) var proxyOn = false
+    @Published private(set) var canRotate = false
+    @Published private(set) var addresses: [ProxyAddress] = []
+    @Published private(set) var currentAddress: String?
+    @Published private(set) var proxyResult: String?
+    @Published var notice: String?
+    @Published var pageToOpen: URL?
 
-    @ObservationIgnored let video = VideoOutput()
-    @ObservationIgnored private var askedForPicture = Date.distantPast
-    @ObservationIgnored private var socket: URLSessionWebSocketTask?
-    @ObservationIgnored private var receiver: Task<Void, Never>?
-    @ObservationIgnored private var lastHeard = ContinuousClock.now
-    @ObservationIgnored private var beats = false
-    @ObservationIgnored private var wantedSize: CGSize?
-    @ObservationIgnored private var resizeTask: Task<Void, Never>?
+    let video = VideoOutput()
+    private var askedForPicture = Date.distantPast
+    private var socket: URLSessionWebSocketTask?
+    private var receiver: Task<Void, Never>?
+    private var lastHeard = ContinuousClock.now
+    private var beats = false
+    private var wantedSize: CGSize?
+    private var resizeTask: Task<Void, Never>?
 
     func connectIfNeeded() {
         if receiver == nil { connect() }

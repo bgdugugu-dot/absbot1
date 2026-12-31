@@ -2,14 +2,15 @@ import SwiftUI
 
 @main
 struct CloudBrowserApp: App {
-    @State private var client = BrowserClient()
+    @StateObject private var client = BrowserClient()
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .environment(client)
-                .onChange(of: phase, initial: true) { _, new in
+                .environmentObject(client)
+                .onAppear { client.connectIfNeeded() }
+                .onChange(of: phase) { new in
                     switch new {
                     case .active: client.connectIfNeeded()
                     case .background: client.disconnect()

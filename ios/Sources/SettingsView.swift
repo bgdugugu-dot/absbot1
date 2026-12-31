@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Earlier addresses, newest first, with a mark on the one in use.
 struct AddressPicker: View {
-    @Environment(BrowserClient.self) private var client
+    @EnvironmentObject private var client: BrowserClient
 
     var body: some View {
         ForEach(client.addresses) { address in
@@ -22,7 +22,7 @@ struct AddressPicker: View {
 }
 
 struct SettingsView: View {
-    @Environment(BrowserClient.self) private var client
+    @EnvironmentObject private var client: BrowserClient
     @Environment(\.dismiss) private var dismiss
     @State private var server = Credentials.server
     @State private var token = Credentials.token

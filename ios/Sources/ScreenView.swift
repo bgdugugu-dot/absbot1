@@ -4,7 +4,7 @@ import UIKit
 
 /// Shows the remote screen and turns touches and keys into mouse and keyboard input.
 struct ScreenView: UIViewRepresentable {
-    @Environment(BrowserClient.self) private var client
+    @EnvironmentObject private var client: BrowserClient
     @Binding var typing: Bool
 
     func makeUIView(context: Context) -> RemoteScreen {
@@ -40,7 +40,7 @@ final class RemoteScreen: UIView, UIKeyInput, UIGestureRecognizerDelegate {
     private var unsent = CGPoint.zero
     private var lastSent = 0.0
     private var panStart = CGPoint.zero
-    private var glide: Timer?
+    private var glide: Task<Void, Never>?
     private var holdStart = CGPoint.zero
     private var dragging = false
 
@@ -86,7 +86,7 @@ final class RemoteScreen: UIView, UIKeyInput, UIGestureRecognizerDelegate {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         super.touchesBegan(touches, with: event)
-        glide?.invalidate()
+        glide?.cancel()
     }
 
     // MARK: Positions
@@ -155,13 +155,14 @@ final class RemoteScreen: UIView, UIKeyInput, UIGestureRecognizerDelegate {
     /// Lets the page run on after a flick, as iOS does.
     private func coast(_ velocity: CGPoint) {
         var speed = velocity
-        glide?.invalidate()
-        glide = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] timer in
-            MainActor.assumeIsolated {
-                guard let self, hypot(speed.x, speed.y) > 40 else { timer.invalidate(); return }
-                self.add(CGPoint(x: -speed.x / 30, y: -speed.y / 30))
+        glide?.cancel()
+        glide = Task { [weak self] in
+            while hypot(speed.x, speed.y) > 40 {
+                self?.add(CGPoint(x: -speed.x / 30, y: -speed.y / 30))
                 speed.x *= 0.92
                 speed.y *= 0.92
+                try? await Task.sleep(for: .milliseconds(33))
+                if Task.isCancelled { return }
             }
         }
     }
