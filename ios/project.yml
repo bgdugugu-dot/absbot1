@@ -22,4 +22,4 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.cloudbrowser
         SWIFT_VERSION: "5.0"
-        TARGETED_DEVICE_FAMILY: "2.0"
+        TARGETED_DEVICE_FAMILY: "1,2"

@@ -26,8 +26,10 @@ try {
   c.send({ type: 'command', name: 'address' }); c.send({ type: 'text', text: `http://127.0.0.1:${site.address().port}/` }); c.send({ type: 'key', key: 'Enter' }); await wait(3000);
   await scroll(c, 2); c.v.pictures = c.v.bytes = 0; await scroll(c, 6);
   const fps = c.v.pictures / 6, mbps = c.v.bytes * 8 / 6e6; console.log(`    fast line: ${fps.toFixed(0)} pictures/s, ${mbps.toFixed(1)} Mb/s, delay ${c.stats().ping} ms, load ${c.stats().load}%`);
-  assert(fps > 15 && mbps < 7 && c.stats().ping < 200 && !c.v.bad); await wait(2500); c.v.pictures = c.v.bytes = 0; await wait(2000);
-  console.log(`    still page: ${(c.v.bytes * 8 / 2000).toFixed(0)} kb/s`); assert(c.v.bytes * 8 / 2000 < 150); c.ws.close(); await wait(300);
+  assert(fps > 15 && mbps < 7 && c.stats().ping < 200 && !c.v.bad); await wait(2000);
+  // The best of three: a change of setting sends one full picture.
+  let still = Infinity; for (let i = 0; i < 3; i++) { c.v.bytes = 0; await wait(1500); still = Math.min(still, c.v.bytes * 8 / 1500); }
+  console.log(`    still page: ${still.toFixed(0)} kb/s`); assert(still < 100); c.ws.close(); await wait(300);
   for (const [kbps, delay, least, most] of [[2500, 80, 10, 700], [900, 120, 6, 1200]]) {
     c = await join_(await line(kbps, delay)); await scroll(c, 14); c.v.pictures = 0; await scroll(c, 6); const s = c.stats();
     console.log(`    ${kbps / 1000} Mb/s line: ${(c.v.pictures / 6).toFixed(0)} pictures/s, delay ${s.ping} ms, setting ${s.level}`);
